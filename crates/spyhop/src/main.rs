@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Cristóbal Rojas
 
-//! The `spyhop` binary: `spyhop check` today; `spyhop agent` and `spyhop mcp` in later plan tasks.
+//! The `spyhop` binary: `spyhop check` and `spyhop agent`; `spyhop mcp` in plan task 9.
+
+mod agent;
+// The server is generic over a backend; until the Windows and macOS backends exist (plan tasks
+// 4 and 7) only Linux builds use it outside tests.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod server;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use spyhop_core::config::{Fleet, Os, SelectedBy};
+use spyhop_core::config::{Fleet, Os, Selected, SelectedBy};
 
 #[derive(Parser)]
 #[command(
@@ -19,22 +25,28 @@ struct Cli {
     command: Command,
 }
 
+#[derive(clap::Args)]
+struct ConfigArgs {
+    /// Path to fleet.toml [default: $SPYHOP_CONFIG, else the platform path]
+    #[arg(long, value_name = "PATH")]
+    config: Option<PathBuf>,
+    /// Machine section to use [default: the machine of this OS whose host name matches]
+    #[arg(long, value_name = "NAME")]
+    machine: Option<String>,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Validate fleet.toml and print the resolved section for this machine.
-    Check {
-        /// Path to fleet.toml [default: $SPYHOP_CONFIG, else the platform path]
-        #[arg(long, value_name = "PATH")]
-        config: Option<PathBuf>,
-        /// Machine section to resolve [default: the machine of this OS whose host name matches]
-        #[arg(long, value_name = "NAME")]
-        machine: Option<String>,
-    },
+    Check(ConfigArgs),
+    /// Run the agent: serve this machine on 127.0.0.1:<port> and the tailnet socket.
+    Agent(ConfigArgs),
 }
 
 fn main() -> ExitCode {
     match Cli::parse().command {
-        Command::Check { config, machine } => check(config, machine.as_deref()),
+        Command::Check(args) => check(&args),
+        Command::Agent(args) => agent(&args),
     }
 }
 
@@ -48,28 +60,45 @@ fn default_config_path() -> PathBuf {
     }
 }
 
-fn check(config: Option<PathBuf>, machine: Option<&str>) -> ExitCode {
-    let path = config
+/// Loads the file and picks this machine's section; errors are printed and become `None`.
+fn load(args: &ConfigArgs) -> Option<(PathBuf, Fleet, String)> {
+    let path = args
+        .config
+        .clone()
         .or_else(|| std::env::var_os("SPYHOP_CONFIG").map(PathBuf::from))
         .unwrap_or_else(default_config_path);
-
-    let fleet = match Fleet::load(&path) {
-        Ok(f) => f,
+    match Fleet::load(&path) {
+        Ok(fleet) => Some((
+            path,
+            fleet,
+            gethostname::gethostname().to_string_lossy().into_owned(),
+        )),
         Err(e) => {
             eprintln!("{}: {e}", path.display());
-            return ExitCode::FAILURE;
+            None
         }
-    };
+    }
+}
 
-    let hostname = gethostname::gethostname().to_string_lossy().into_owned();
-    let selected = match fleet.select(machine, &hostname, Os::current()) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("{}: valid, but {e}", path.display());
-            return ExitCode::FAILURE;
-        }
-    };
+fn select<'a>(
+    path: &std::path::Path,
+    fleet: &'a Fleet,
+    args: &'a ConfigArgs,
+    hostname: &str,
+) -> Option<Selected<'a>> {
+    fleet
+        .select(args.machine.as_deref(), hostname, Os::current())
+        .map_err(|e| eprintln!("{}: valid, but {e}", path.display()))
+        .ok()
+}
 
+fn check(args: &ConfigArgs) -> ExitCode {
+    let Some((path, fleet, hostname)) = load(args) else {
+        return ExitCode::FAILURE;
+    };
+    let Some(selected) = select(&path, &fleet, args, &hostname) else {
+        return ExitCode::FAILURE;
+    };
     let by = match selected.by {
         SelectedBy::Flag => "--machine".to_owned(),
         SelectedBy::Hostname => format!("host name {hostname:?}"),
@@ -81,11 +110,38 @@ fn check(config: Option<PathBuf>, machine: Option<&str>) -> ExitCode {
     );
     println!("# picked by {by}");
     // Only this machine's section: `[auth].allow` logins are not printed.
-    let mut table = toml::Table::new();
     let section = toml::Table::try_from(selected.machine).expect("a validated machine serializes");
     let mut machines = toml::Table::new();
     machines.insert(selected.name.to_owned(), section.into());
+    let mut table = toml::Table::new();
     table.insert("machines".into(), machines.into());
     print!("{}", toml::to_string(&table).expect("a table serializes"));
     ExitCode::SUCCESS
+}
+
+fn agent(args: &ConfigArgs) -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_env("SPYHOP_LOG")
+                .unwrap_or_else(|_| "info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let Some((path, fleet, hostname)) = load(args) else {
+        return ExitCode::FAILURE;
+    };
+    let Some(selected) = select(&path, &fleet, args, &hostname) else {
+        return ExitCode::FAILURE;
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    match runtime.block_on(agent::run(&fleet, selected)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!("{e}");
+            ExitCode::FAILURE
+        }
+    }
 }
