@@ -1,0 +1,9 @@
+# expect: machines.w.windows.human_desktop: desktops are numbered from 1
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.w]
+os = "windows"
+url = "https://w.example.ts.net"
+[machines.w.windows]
+human_desktop = 0

@@ -185,7 +185,11 @@ Each with the alternatives considered and why this one.
 ### D8. One file, `fleet.toml`, the same on every machine
 
 - Chosen: TOML read with serde (`deny_unknown_fields`); one `[machines.<name>]` section per OS
-  instance; the agent picks its own by `--machine` or hostname. Copied to each machine (dotfiles,
+  instance; the agent picks its own by `--machine` or by host name among the machines of its own
+  OS (a WSL distro reports the Windows computer name: crowpc-dev's is `CrowPC`, verified
+  2026-12-02, so the name alone is ambiguous). The file is read from `--config`, else
+  `$SPYHOP_CONFIG`, else `/etc/spyhop/fleet.toml` (Linux, macOS) or
+  `%ProgramData%\Spyhop\fleet.toml` (Windows). Copied to each machine (dotfiles,
   `scp`, or the KB repo); `spyhop check` validates it.
 - Alternatives: per-machine files (peers would drift); config pushed by a hub (needs a hub).
 
@@ -248,6 +252,7 @@ peers = ["crowpc-dev", "mac"]
 
 [machines.crowpc-dev]
 os = "linux"
+hostname = "crowpc"                # WSL inherits the Windows computer name
 url = "https://crowpc-dev.<tailnet>.ts.net"
 peers = ["crowpc", "mac"]
 
@@ -274,6 +279,10 @@ peers = ["crowpc", "crowpc-dev"]
 
 Rules:
 
+- Selection: `--machine <name>`, else the one machine whose `os` is the running OS and whose
+  `hostname` (default: the section name) matches the host name, case-insensitively on the first
+  DNS label (`CROWPC` = `crowpc`, `mac.local` = `mac`). Two machines of one OS with the same host
+  name are an error. A Mac named `Someones-MacBook-Pro` needs `hostname` or `--machine`.
 - `user:` prefixes a unit of the user manager of `[machines.x.systemd].user` (required when any
   `user:` unit is listed); without it, the system manager.
 - A unit is controllable only if it matches both `control` and `watch` (checked at request time,
@@ -504,6 +513,9 @@ with an MIT project.
 | Crate | Version | License | Use |
 | --- | --- | --- | --- |
 | tokio | 1.54.1 | MIT | runtime |
+| clap | 4.6.10 | MIT/Apache-2.0 | CLI (`check`, `agent`, `mcp`), derive |
+| regex | 1.13.2 | MIT/Apache-2.0 | window rule `title` |
+| gethostname | 1.1.0 | Apache-2.0 | host name for machine selection |
 | axum | 0.8.9 | MIT | HTTP (`ws` feature exists, for later push) |
 | serde / toml | 1.0.229 / 1.2.3 | MIT/Apache-2.0 | `fleet.toml`, API types |
 | zbus | 6.6.0 | MIT | D-Bus |
@@ -523,7 +535,8 @@ MIT binary; its IPC is a socket and a few commands, written by hand when needed)
 `xcb-wm` (EWMH helpers on `xcb`, stale; the atoms are a few lines on x11rb). Kept in reserve:
 `tailscale-localapi` 0.6.0 (MIT, `whois`) if Q5 asks for whois; `swayipc` 4.0.0 (MIT) for Sway.
 
-All rows verified against the crates.io API on 2026-12-02.
+All rows verified against the crates.io API on 2026-12-02 (clap, regex, gethostname added in plan
+task 1 with `cargo info`).
 
 Release with `dist` (crate `cargo-dist` 0.34.0, MIT/Apache-2.0; the crate named `dist` is an
 unrelated placeholder): a pushed tag builds a GitHub

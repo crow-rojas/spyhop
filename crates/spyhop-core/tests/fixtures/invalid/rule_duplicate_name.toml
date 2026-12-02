@@ -1,0 +1,15 @@
+# expect: machines.w.windows.rules[1]: rule name "r" already used by rules[0]
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.w]
+os = "windows"
+url = "https://w.example.ts.net"
+[[machines.w.windows.rules]]
+name = "r"
+exe = "a.exe"
+desktop = 2
+[[machines.w.windows.rules]]
+name = "r"
+exe = "b.exe"
+desktop = 2

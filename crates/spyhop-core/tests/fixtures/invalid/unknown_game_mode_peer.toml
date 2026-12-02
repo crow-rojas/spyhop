@@ -1,0 +1,11 @@
+# expect: machines.w.game_mode.peers[0]: unknown machine "ghost"
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[game_mode]
+detect_on = "w"
+[machines.w]
+os = "windows"
+url = "https://w.example.ts.net"
+[machines.w.game_mode]
+peers = ["ghost"]

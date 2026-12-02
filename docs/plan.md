@@ -47,10 +47,12 @@ Linux never builds windows-rs.
 - `spyhop-core::config`: serde structs for §4, `deny_unknown_fields`, defaults, validation
   (unknown machine in `peers` or `detect_on`, a `user:` unit without `systemd.user`, a section that
   does not fit the machine's `os`, a window rule with no matcher, an invalid `title` regex).
-- `spyhop check [--machine <name>]` loads the file, prints the resolved section for this machine
-  (picked by `--machine`, else by hostname) and exits non-zero on errors.
-- `examples/fleet.toml` is the crowpc/crowpc-dev/mac example from the spec; CI runs
-  `spyhop check` on it.
+- `spyhop check [--config <path>] [--machine <name>]` loads the file, prints the resolved section
+  for this machine (picked by `--machine`, else by host name among the machines of the running OS,
+  spec §4) and exits non-zero on errors. Added while building it: an optional per-machine
+  `hostname`, because a WSL distro reports the Windows computer name.
+- `examples/fleet.toml` is the crowpc/crowpc-dev/mac example from the spec (a test keeps the two
+  equal); CI runs `spyhop check --machine <m>` on it for every machine, on every OS.
 - Exit: the example parses; every validation rule has a failing fixture.
 - Test: unit tests with fixtures in `crates/spyhop-core/tests/`.
 

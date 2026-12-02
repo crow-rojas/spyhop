@@ -1,0 +1,9 @@
+# expect: game_mode.detect_on: unknown machine "ghost"
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[game_mode]
+detect_on = "ghost"
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"

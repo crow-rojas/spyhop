@@ -1,0 +1,5 @@
+# expect: machines: no machines
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines]

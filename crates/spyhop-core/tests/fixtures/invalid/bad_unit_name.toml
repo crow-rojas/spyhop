@@ -1,0 +1,9 @@
+# expect: machines.a.systemd.watch[0]: "foo bar.service" is not a unit name
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.a.systemd]
+watch = ["foo bar.service"]

@@ -1,0 +1,9 @@
+# expect: machines.a.tasks: [tasks] is for windows machines
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.a.tasks]
+watch = ["Some task"]

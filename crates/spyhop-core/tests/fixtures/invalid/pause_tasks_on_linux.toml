@@ -1,0 +1,9 @@
+# expect: machines.a.game_mode.pause_tasks: scheduled tasks exist on windows only
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.a.game_mode]
+pause_tasks = ["Chrome Extraction"]

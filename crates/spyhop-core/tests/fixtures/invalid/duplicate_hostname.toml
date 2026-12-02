@@ -1,0 +1,11 @@
+# expect: machines.b: same host name "A" and os linux as [machines.a]
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.b]
+os = "linux"
+hostname = "A"
+url = "https://b.example.ts.net"

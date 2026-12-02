@@ -1,0 +1,7 @@
+# expect: unknown variant `freebsd`
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "freebsd"
+url = "https://a.example.ts.net"

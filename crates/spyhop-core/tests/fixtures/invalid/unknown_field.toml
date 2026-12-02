@@ -1,0 +1,9 @@
+# expect: unknown field `watchh`
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.a.systemd]
+watchh = ["x.service"]

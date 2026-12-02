@@ -1,0 +1,9 @@
+# expect: machines.a.systemd.user: "-rf" is not a user name
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.a.systemd]
+user = "-rf"

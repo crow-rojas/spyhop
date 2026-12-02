@@ -1,0 +1,9 @@
+# expect: machines.a.game_mode.freeze_units[0]: "x.timer": timers are paused with pause_timers
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.a.game_mode]
+freeze_units = ["x.timer"]

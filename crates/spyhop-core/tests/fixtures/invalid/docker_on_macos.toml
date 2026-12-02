@@ -1,0 +1,8 @@
+# expect: machines.m.docker: [docker] is for linux machines
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.m]
+os = "macos"
+url = "https://m.example.ts.net"
+[machines.m.docker]

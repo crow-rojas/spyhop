@@ -1,0 +1,7 @@
+# expect: machines.a.url: "a.example.ts.net": expected an http(s) URL
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "a.example.ts.net"

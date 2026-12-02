@@ -1,0 +1,8 @@
+# expect: auth.port: must be 1-65535
+version = 1
+[auth]
+allow = ["owner@example.com"]
+port = 0
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"

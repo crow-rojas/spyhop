@@ -1,0 +1,9 @@
+# expect: machines.a.systemd.watch[0]: "user:ci-node.timer" is a user: unit but [systemd].user is not set
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.a.systemd]
+watch = ["user:ci-node.timer"]

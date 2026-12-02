@@ -1,0 +1,9 @@
+# expect: game_mode.detect_on: "a" is os linux
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[game_mode]
+detect_on = "a"
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"

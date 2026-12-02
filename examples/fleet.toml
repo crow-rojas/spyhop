@@ -1,0 +1,81 @@
+# Spyhop fleet.toml: the worked example from docs/spec.md §4.
+# crowpc (Windows 11) and crowpc-dev (its WSL2 distro), plus a Mac. Unit and task names are
+# the real ones on crowpc-dev; the login and tailnet names are placeholders.
+# Check it with: spyhop check --config examples/fleet.toml --machine crowpc-dev
+
+version = 1
+
+[auth]
+allow = ["owner@example.com"]      # Tailscale-User-Login values allowed through serve
+port = 7307                        # local listener for MCP and the read-only API
+
+[game_mode]
+detect_on = "crowpc"               # machine whose agent decides
+games = ["eldenring.exe", "cs2.exe", "*.exe:fullscreen"]
+on_after_seconds = 10
+off_after_seconds = 60
+
+[machines.crowpc]
+os = "windows"
+url = "https://crowpc.<tailnet>.ts.net"
+peers = ["crowpc-dev", "mac"]
+
+  [machines.crowpc.tasks]           # Windows Task Scheduler
+  watch = ["Chrome Extraction", "CI log window", "Claude log window",
+           "Healthcheck crowpc", "WSL dev keepalive"]
+  control = ["Chrome Extraction", "CI log window", "Claude log window"]
+
+  [machines.crowpc.game_mode]
+  pause_tasks = ["Chrome Extraction"]
+  peers = ["crowpc-dev"]           # tell these agents to pause too
+
+  [machines.crowpc.windows]
+  backend = "auto"                 # winvd, falls back to read-only
+  human_desktop = 1                # never move anything here unless a rule says so
+
+  [[machines.crowpc.windows.rules]]
+  name = "agents-chrome"
+  exe = "chrome.exe"
+  title = '^Agents\b'              # Chrome "Name window" title
+  desktop = 2
+  monitor = 1                      # 1-based, in Windows' display order
+  rect = "left-half"               # or "maximized", "x,y,w,h"
+
+  [[machines.crowpc.windows.rules]]
+  name = "extraction-chrome"
+  exe = "chrome.exe"
+  title = '^Extraction\b'
+  desktop = 2
+  monitor = 1
+  rect = "right-half"
+
+  [[machines.crowpc.windows.rules]]
+  name = "log-windows"
+  title = '^(CI|Claude) log$'
+  desktop = 2
+
+[machines.crowpc-dev]
+os = "linux"
+hostname = "crowpc"                # WSL inherits the Windows computer name
+url = "https://crowpc-dev.<tailnet>.ts.net"
+peers = ["crowpc", "mac"]
+
+  [machines.crowpc-dev.systemd]
+  user = "you"                     # whose user manager the user: units live on
+  watch = ["mercado-*.service", "mercado-*.timer", "orca-serve.service", "docker.service",
+           "tailscaled.service", "healthcheck-*.timer", "healthcheck-*.service",
+           "user:ci-node.timer", "user:ci-node.service", "user:ci-node-run@*.service"]
+  control = ["mercado-*.service", "mercado-*.timer", "mercado-dashboard.service",
+             "user:ci-node.timer"]
+
+  [machines.crowpc-dev.docker]
+  socket = "/var/run/docker.sock"
+
+  [machines.crowpc-dev.game_mode]
+  pause_timers = ["mercado-*.timer", "user:ci-node.timer"]
+  freeze_units = ["mercado-*.service", "user:ci-node-run@*.service"]
+
+[machines.mac]
+os = "macos"
+url = "https://mac.<tailnet>.ts.net"
+peers = ["crowpc", "crowpc-dev"]

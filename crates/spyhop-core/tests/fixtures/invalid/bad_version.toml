@@ -1,0 +1,7 @@
+# expect: version: unsupported version 2
+version = 2
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"

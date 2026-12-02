@@ -1,0 +1,10 @@
+# expect: machines.w.windows.rules[0]: rule "r" does nothing
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.w]
+os = "windows"
+url = "https://w.example.ts.net"
+[[machines.w.windows.rules]]
+name = "r"
+exe = "chrome.exe"

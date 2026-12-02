@@ -1,0 +1,9 @@
+# expect: machines.a.game_mode.pause_timers[0]: "user:ci-node.timer" is a user: unit
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.a.game_mode]
+pause_timers = ["user:ci-node.timer"]

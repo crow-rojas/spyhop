@@ -1,0 +1,12 @@
+# expect: machines.w.game_mode.peers: only the game_mode.detect_on machine
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.w]
+os = "windows"
+url = "https://w.example.ts.net"
+[machines.w.game_mode]
+peers = ["a"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"

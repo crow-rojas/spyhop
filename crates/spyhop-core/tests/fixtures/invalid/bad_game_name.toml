@@ -1,0 +1,10 @@
+# expect: game_mode.games[0]: "steam": expected an executable name
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[game_mode]
+detect_on = "w"
+games = ["steam"]
+[machines.w]
+os = "windows"
+url = "https://w.example.ts.net"

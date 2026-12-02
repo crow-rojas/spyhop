@@ -1,0 +1,8 @@
+# expect: machines.a.peers[0]: a machine is not its own peer
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+peers = ["a"]

@@ -1,0 +1,9 @@
+# expect: machines.a.windows.backend: backend Winvd does not run on linux
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"
+[machines.a.windows]
+backend = "winvd"
