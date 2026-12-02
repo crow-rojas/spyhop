@@ -289,7 +289,10 @@ Rules:
   so no glob-subset logic is needed); everything else is read-only. `orca-serve`,
   `docker` and `tailscaled` are watched, not controlled, in the example: restarting them from a
   phone could cut the connection that is restarting them.
-- Globs are systemd's own `ListUnitsByPatterns` patterns, so matching is the same as `systemctl`.
+- Globs are systemd's own `ListUnitsByPatterns` patterns, so listing matches like `systemctl`.
+  A unit name a caller sends (log, and later control, requests) is checked before anything is
+  spawned or called, with the same `fnmatch(3)` semantics reimplemented in `spyhop-core`
+  (`allowlist.rs`; systemd matches with `fnmatch(pattern, name, 0)`).
   Windows task names are exact.
 
 ## 5. Agent API
@@ -311,7 +314,10 @@ Versioned under `/api/v1`, JSON, served on two listeners (§10):
 
 Unit names in paths are checked against `watch` before anything else; a name outside it is `404`,
 not passed to systemd. No route takes a command, a path or a unit name that is not in the config.
-Every listener rejects a `Host` that is not its own name (DNS rebinding). A WebSocket
+Every listener rejects a `Host` that is not its own name (DNS rebinding) with 421: the local
+listener accepts `127.0.0.1:<port>` and `localhost:<port>`, the tailnet listener the host of the
+machine's `url` (with or without `:443`). That `tailscale serve` forwards the caller's `Host`
+unchanged to a Unix socket backend is **UNVERIFIED** (the task 2 manual check settles it). A WebSocket
 `/api/v1/events` for push is later: v1 clients poll (15 s), which a traffic light tolerates.
 
 ## 6. Linux agent
@@ -320,15 +326,27 @@ Every listener rejects a `Host` that is not its own name (DNS rebinding). A WebS
 - `user:` units: root **cannot** open the user's bus directly (verified on crowpc-dev 2026-12-02:
   `sudo busctl --address=unix:path=/run/user/1000/bus` fails with "Transport endpoint is not
   connected", dbus-broker), while `sudo systemctl --user -M <user>@ is-active ci-node.timer` works
-  through machined. So the agent reaches the user manager the same way: a `systemd-stdio-bridge`
-  running as that user (what `-M <user>@` starts), with zbus speaking over its stdio
-  (**UNVERIFIED** wiring; plan task 2 proves it, falling back to a forked child that drops to the
-  user's uid). The user has `Linger=yes` on crowpc-dev, so the manager runs without a login.
+  through machined. So the agent reaches the user manager the same way: a `systemd-stdio-bridge
+  --bus-path=unix:path=/run/user/<uid>/bus` running as that user (what `-M <user>@` starts), its
+  stdin and stdout one end of a socketpair whose other end zbus uses, with ANONYMOUS auth (the
+  bridge serves anonymously; EXTERNAL would claim root's uid to a bridge running as the user). As
+  root the bridge starts under `setpriv --reuid --regid --init-groups`; as that user, directly.
+  Verified 2026-12-02 on crowpc-dev running as the user (all three `user:ci-node*` units listed);
+  the root/`setpriv` path is **UNVERIFIED** until the agent runs as a service. The user has
+  `Linger=yes` on crowpc-dev, so the manager runs without a login.
 - `user:` logs: as root, `journalctl --user-unit X` matches root's own UID and returns nothing
-  (verified on crowpc-dev); the agent uses `_SYSTEMD_USER_UNIT=X _UID=<uid>` matches instead.
+  (verified on crowpc-dev); the agent builds the match itself:
+  `_SYSTEMD_USER_UNIT=X _UID=<uid> + USER_UNIT=X _UID=<uid>` (the unit's processes, or the user
+  manager's messages about it). Verified 2026-12-02: the same 40 entries as `journalctl --user -u
+  ci-node.service` run as the user.
+- Journal access: without root, `journalctl --system` fails with "insufficient permissions"
+  unless the user is in `systemd-journal`/`adm`; the agent reports `journal: degraded` then
+  (Beszel's probe, §14).
 - State: `ListUnitsByPatterns(states=[], patterns=watch)`, then per unit `ActiveState`, `SubState`,
   `Result`, `ExecMainStatus`, `ActiveEnterTimestamp`; timers add `NextElapseUSecRealtime`,
-  `LastTriggerUSec`. A timer whose `Result` is not `success`, or whose service last exited non-zero,
+  `LastTriggerUSec`, and for timers with only monotonic triggers (`OnUnitActiveSec=`, e.g.
+  `healthcheck-dev.timer`) `NextElapseUSecMonotonic` shifted to wall-clock time, as
+  `systemctl list-timers` shows it (verified 2026-12-02). A timer whose `Result` is not `success`, or whose service last exited non-zero,
   is a failure for the traffic light.
 - State is read per request (cached 2 s), so units created later, such as templated
   `ci-node-run@<sha>.service` instances, show up without a re-list loop. Push is later.
@@ -428,8 +446,10 @@ it is done:
   shared host that leaks logs a normal user could not read (Q11).
 - **Identity**: tailnet requests without a `Tailscale-User-Login` in `allow` get 403. Every
   mutation is logged with the login. `Host` is checked on both listeners (DNS rebinding).
-- **Allowlists**: only `watch` units/tasks are visible, only `control` ones change; matching is
-  done by systemd's own pattern matcher on the configured globs, never on caller input.
+- **Allowlists**: only `watch` units/tasks are visible, only `control` ones change. Listing uses
+  systemd's own matcher on the configured globs; a caller's unit name must first parse as a plain
+  unit name (systemd's characters and a unit-type suffix, so no glob, space, slash or option) and
+  then match the globs with the same `fnmatch` semantics (§4). Globs never come from callers.
 - **No exec endpoint**: no route runs a command, takes a path, or passes caller text to a shell.
   `journalctl` is spawned with a fixed argv and the unit name after validation.
 - **Bind**: addresses are fixed in code (loopback or the Unix socket); the config sets only the
@@ -518,6 +538,10 @@ with an MIT project.
 | gethostname | 1.1.0 | Apache-2.0 | host name for machine selection |
 | axum | 0.8.9 | MIT | HTTP (`ws` feature exists, for later push) |
 | serde / toml | 1.0.229 / 1.2.3 | MIT/Apache-2.0 | `fleet.toml`, API types |
+| serde_json | 1.0.154 | MIT/Apache-2.0 | `journalctl -o json` lines |
+| tracing / tracing-subscriber | 0.1.44 / 0.3.23 | MIT | agent logs (`SPYHOP_LOG` filter) |
+| rustix | 1.1.6 | MIT/Apache-2.0 | `geteuid`, `CLOCK_MONOTONIC` (already pulled in by zbus) |
+| tower / http-body-util | 0.5.3 / 0.1.5 | MIT | tests only (`oneshot` on the router) |
 | zbus | 6.6.0 | MIT | D-Bus |
 | zbus_systemd | 0.26201.0 | MIT/Apache-2.0 | generated `systemd1` proxies, `zbus-async-tokio` feature |
 | sysinfo | 0.40.5 | MIT | CPU, memory, disks, uptime; load average not on Windows |
@@ -536,7 +560,7 @@ MIT binary; its IPC is a socket and a few commands, written by hand when needed)
 `tailscale-localapi` 0.6.0 (MIT, `whois`) if Q5 asks for whois; `swayipc` 4.0.0 (MIT) for Sway.
 
 All rows verified against the crates.io API on 2026-12-02 (clap, regex, gethostname added in plan
-task 1 with `cargo info`).
+task 1, serde_json, tracing, rustix, tower and http-body-util in task 2, with `cargo info`).
 
 Release with `dist` (crate `cargo-dist` 0.34.0, MIT/Apache-2.0; the crate named `dist` is an
 unrelated placeholder): a pushed tag builds a GitHub

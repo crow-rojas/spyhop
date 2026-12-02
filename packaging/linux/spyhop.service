@@ -1,0 +1,23 @@
+# Spyhop agent for Linux (docs/install-linux.md). Runs as root so it can read the system
+# journal and, later, control the units fleet.toml allows; it reaches [systemd].user's manager
+# through systemd-stdio-bridge started as that user (setpriv), never as root.
+[Unit]
+Description=Spyhop agent
+Documentation=https://github.com/crow-rojas/spyhop
+After=dbus.service network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/spyhop agent --config /etc/spyhop/fleet.toml
+# /run/spyhop/tailnet.sock (mode 0600, root), what `tailscale serve` proxies to.
+RuntimeDirectory=spyhop
+RuntimeDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

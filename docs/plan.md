@@ -76,7 +76,16 @@ The highest-value, lowest-risk path end to end: one machine, read-only.
   requiring `Tailscale-User-Login` in `[auth].allow`; the `Host` check on both.
 - Install doc: a systemd system unit (`RuntimeDirectory=spyhop`) and
   `sudo tailscale serve --bg unix:/run/spyhop/tailnet.sock` (syntax from `tailscale serve --help`,
-  1.104).
+  1.104). Done as `docs/install-linux.md` and `packaging/linux/spyhop.service`.
+- Built 2026-12-02. The tailnet socket lives in `$RUNTIME_DIRECTORY` (set by systemd), else
+  `/run/spyhop`, so it can be run by hand for testing with no other change. Checked by hand on
+  crowpc-dev running as the user (not root): every watched unit listed, including the `user:`
+  units through the bridge; log reads for `mercado-chileautos.service` and `user:ci-node.service`;
+  421 for `Host: evil.example`, 403 for a foreign `Origin`, 404 for `POST .../restart` on the local
+  port; on the socket, 403 without a login, 200 with an allowed one, 421 with a wrong `Host`. Still
+  needs the owner's approval because it changes the machine: installing the unit (root, so the
+  `setpriv` bridge path and the 0600 socket against a normal user get checked) and
+  `tailscale serve` for the curl from the Mac.
 - Exit: on crowpc-dev, `curl https://crowpc-dev.<tailnet>.ts.net/api/v1/machine` from the Mac
   lists the `mercado-*` timers and services, `ci-node` (user), `orca-serve`, `docker`,
   `healthcheck-dev`; a log request returns the last lines of `mercado-chileautos.service` and of
