@@ -26,7 +26,7 @@ use spyhop_core::api::{ApiError, Fleet, FleetEntry, Health, Logs, MachineState};
 use spyhop_core::backend::{Backend, LogsError};
 use spyhop_core::config::Os;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub use guard::LOGIN_HEADER;
 pub use guard::{LocalGuard, TailnetGuard};
 
