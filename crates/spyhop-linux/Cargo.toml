@@ -10,3 +10,11 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+spyhop-core = { path = "../spyhop-core" }
+rustix = { version = "1.1.6", features = ["process", "time"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["process", "io-util", "net", "time", "sync"] }
+zbus = { version = "6.6.0", default-features = false, features = ["tokio"] }
+zbus_systemd = { version = "0.26201.0", default-features = false, features = ["systemd1", "zbus-async-tokio"] }
