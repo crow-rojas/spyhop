@@ -146,6 +146,23 @@ The first slice ends here: one Linux machine, its units and logs, in an Orca pan
   unreachable within one poll.
 - Test: an integration test that runs two agents on temp sockets with a test identity header and
   checks the fan-out and a dead peer.
+- Built 2026-12-02. `/machine` gains `metrics` (sysinfo; pseudo file systems and WSL's repeated
+  bind mounts of one disk are dropped) and `containers` (bollard, `all=1`, with health); a Docker
+  error goes to `errors` and `health.backends.docker`, and never fails the answer. `/fleet` asks
+  each peer's `/api/v1/machine` over its `url` with reqwest (rustls, no redirects, no proxy), all
+  at once, 2 s per peer, and adds `latency_ms`; a peer that answers as another machine name is
+  marked unreachable (a wrong `url` or `--machine`). Peers are asked for `/machine`, not `/fleet`,
+  so fan-out is one hop. The peer's `[auth].allow` must hold the login that owns the calling
+  device, since `tailscale serve` stamps that identity (D3). Added while building it: the agent
+  now also runs on macOS and Windows with metrics and the fleet only (no units yet), its tailnet
+  listener on `127.0.0.1:<port+1>` (spec §10, Q5). The test runs agents in-process on temp Unix
+  sockets with a test `Tailscale-User-Login` (a live peer, one with no socket, one that never
+  answers, one that refuses the login, one stopped between two polls). Checked by hand on
+  crowpc-dev (as the user, ports 17307/17317, sockets under `/run/user/1000`): two agents see each
+  other, Docker lists the worktree Postgres containers with health, stopping one agent turns it
+  unreachable on the next request, an unresolvable host times out at 2 s and the answer still
+  comes. Not checked: peers over real `tailscale serve` URLs (needs the serve setup of task 2) and
+  the panel showing the fan-out (task 3).
 
 ## 5. Control: start, stop, restart
 

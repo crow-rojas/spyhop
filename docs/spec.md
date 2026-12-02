@@ -547,6 +547,7 @@ with an MIT project.
 | zbus_systemd | 0.26201.0 | MIT/Apache-2.0 | generated `systemd1` proxies, `zbus-async-tokio` feature |
 | sysinfo | 0.40.5 | MIT | CPU, memory, disks, uptime; load average not on Windows |
 | bollard | 0.22.0 | Apache-2.0 | Docker Engine API (container list) |
+| reqwest | 0.13.5 | MIT/Apache-2.0 | peer client for `/fleet` (rustls with aws-lc-rs, ISC/Apache-2.0; OS trust store through `rustls-platform-verifier`) |
 | windows | 0.101.0 | MIT/Apache-2.0 | Win32, COM, Task Scheduler |
 | winvd | 0.0.49 | MIT | Windows virtual desktops (Windows 11 24H2 26100.2605+; pulls `windows` 0.58, a second copy) |
 | x11rb | 0.14.0 | MIT/Apache-2.0 | X11/EWMH |
@@ -561,7 +562,8 @@ MIT binary; its IPC is a socket and a few commands, written by hand when needed)
 `tailscale-localapi` 0.6.0 (MIT, `whois`) if Q5 asks for whois; `swayipc` 4.0.0 (MIT) for Sway.
 
 All rows verified against the crates.io API on 2026-12-02 (clap, regex, gethostname added in plan
-task 1, serde_json, tracing, rustix, tower and http-body-util in task 2, with `cargo info`).
+task 1, serde_json, tracing, rustix, tower and http-body-util in task 2, sysinfo, bollard and
+reqwest in task 4, with `cargo info`).
 
 Release with `dist` (crate `cargo-dist` 0.34.0, MIT/Apache-2.0; the crate named `dist` is an
 unrelated placeholder): a pushed tag builds a GitHub

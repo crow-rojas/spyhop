@@ -1,6 +1,7 @@
 # Installing the agent on Linux (and WSL2)
 
-Status: plan task 2. The agent is read-only so far: units, timers and their journal.
+Status: plan task 4. The agent is read-only so far: units, timers, their journal, Docker
+containers, metrics, and the fleet view of its peers.
 
 Every step below changes the machine, so it runs only with the owner's approval. Nothing here
 opens a port: the agent listens on `127.0.0.1:<port>` (read-only) and on a root-only Unix
@@ -22,6 +23,11 @@ the tailnet listener refuses any other `Host`. `[auth].allow` lists the Tailscal
 (`tailscale status --json | jq .User`) that may call it. For `user:` units, set
 `[machines.<name>.systemd].user`; that user needs a running manager (`loginctl enable-linger <user>`
 if it should run without a login).
+
+`[machines.<name>].peers` are the machines `/api/v1/fleet` asks, each at its `url`, through
+`tailscale serve` on that machine: each peer's `[auth].allow` must list the login that owns this
+device (the same file everywhere does that). `[machines.<name>.docker].socket` lists containers
+read-only; root reads it, a normal user needs the `docker` group.
 
 ## 2. systemd unit
 
@@ -67,8 +73,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Host: 127.0.0.1:7307' \
 curl --unix-socket /run/spyhop/tailnet.sock http://x/api/v1/health              # as a normal user: permission denied
 ```
 
-`/api/v1/health` reports `systemd`, `systemd_user` and `journal` as `ok`, `degraded` or `off`
-with the reason.
+`/api/v1/health` reports `systemd`, `systemd_user`, `journal` and `docker` as `ok`, `degraded`
+or `off` with the reason. `/api/v1/fleet` lists this machine first, then each peer with
+`reachable`, `latency_ms` and, when unreachable, `error`.
 
 ## Remove
 
