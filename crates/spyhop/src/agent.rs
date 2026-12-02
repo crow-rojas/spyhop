@@ -39,7 +39,7 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
             selected.name, m.os
         ));
     }
-    let backend = spyhop_linux::LinuxBackend::new(m.systemd.as_ref());
+    let backend = spyhop_linux::LinuxBackend::new(m.systemd.as_ref(), m.docker.as_ref());
     let allow = m
         .systemd
         .as_ref()
@@ -54,6 +54,7 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
         os: m.os,
         url: m.url.clone(),
         allow,
+        metrics: crate::metrics::Collector::new(),
     });
 
     let port = fleet.auth.port;

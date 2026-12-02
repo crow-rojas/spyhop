@@ -4,6 +4,8 @@
 //! The `spyhop` binary: `spyhop check` and `spyhop agent`; `spyhop mcp` in plan task 9.
 
 mod agent;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod metrics;
 // The server is generic over a backend; until the Windows and macOS backends exist (plan tasks
 // 4 and 7) only Linux builds use it outside tests.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

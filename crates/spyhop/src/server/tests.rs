@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use spyhop_core::allowlist::{Allowlist, Manager, UnitRef};
-use spyhop_core::api::{BackendStatus, LogLine, UnitState};
+use spyhop_core::api::{BackendStatus, Container, LogLine, UnitState};
 use spyhop_core::backend::{Backend, LogsError, UnitsReport};
 use tower::ServiceExt;
 
@@ -58,6 +58,9 @@ impl Backend for Fake {
             cursor: "s=1".into(),
         }])
     }
+    async fn containers(&self) -> Option<Result<Vec<Container>, String>> {
+        Some(Err("docker: cannot connect".into()))
+    }
 }
 
 const PORT: u16 = 7307;
@@ -74,6 +77,7 @@ fn app() -> Arc<App<Fake>> {
             watch: vec!["mercado-*.service".into(), "user:ci-node.service".into()],
             control: vec!["mercado-*.service".into()],
         },
+        metrics: Collector::new(),
     })
 }
 
@@ -119,6 +123,10 @@ async fn local_serves_reads_on_loopback_host() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["name"], "crowpc-dev");
     assert_eq!(body["units"][0]["failed"], true);
+    assert!(body["metrics"]["cpus"].as_u64().unwrap() > 0);
+    // A Docker error is reported, not fatal.
+    assert!(body.get("containers").is_none());
+    assert_eq!(body["errors"][0], "docker: cannot connect");
     let req = Request::get("/api/v1/health")
         .header("host", format!("localhost:{PORT}"))
         .body(Body::empty())

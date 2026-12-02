@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 
 use crate::allowlist::UnitRef;
-use crate::api::{BackendStatus, LogLine, UnitState};
+use crate::api::{BackendStatus, Container, LogLine, UnitState};
 
 /// Units read in one pass, with what went wrong on the way.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -27,7 +27,7 @@ pub enum LogsError {
 }
 
 pub trait Backend: Send + Sync + 'static {
-    /// Status of each backend, keyed by name (`systemd`, `systemd_user`, `journal`).
+    /// Status of each backend, keyed by name (`systemd`, `systemd_user`, `journal`, `docker`).
     fn health(&self) -> impl Future<Output = BTreeMap<String, BackendStatus>> + Send;
 
     /// Every loaded unit that matches `watch`.
@@ -39,4 +39,8 @@ pub trait Backend: Send + Sync + 'static {
         unit: &UnitRef,
         lines: u32,
     ) -> impl Future<Output = Result<Vec<LogLine>, LogsError>> + Send;
+
+    /// Docker containers: `None` when Docker is not configured, `Some(Err)` when the daemon did
+    /// not answer.
+    fn containers(&self) -> impl Future<Output = Option<Result<Vec<Container>, String>>> + Send;
 }

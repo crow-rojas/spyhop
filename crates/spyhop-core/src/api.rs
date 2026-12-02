@@ -70,9 +70,59 @@ pub struct MachineState {
     pub version: String,
     /// Watched units that are loaded, sorted by name.
     pub units: Vec<UnitState>,
+    /// CPU, memory, disks; `None` when they could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics: Option<Metrics>,
+    /// Docker containers, running or not; `None` when `[docker]` is not configured or the
+    /// daemon did not answer (the error is in `errors`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub containers: Option<Vec<Container>>,
     /// Problems reading state (a manager that did not answer, ...). Empty when all is well.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<String>,
+}
+
+/// Host metrics from `sysinfo` (spec §6). In WSL these are the VM's numbers, not the host's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Metrics {
+    /// Use of all CPUs since the previous read, 0 to 100.
+    pub cpu_percent: f32,
+    pub cpus: usize,
+    pub memory_total_bytes: u64,
+    pub memory_used_bytes: u64,
+    pub swap_total_bytes: u64,
+    pub swap_used_bytes: u64,
+    pub uptime_secs: u64,
+    /// 1, 5 and 15 minute load average; absent on Windows, which has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_average: Option<[f64; 3]>,
+    pub disks: Vec<Disk>,
+}
+
+/// One mounted file system.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Disk {
+    pub mount_point: String,
+    pub file_system: String,
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+}
+
+/// One Docker container (`GET /containers/json?all=1`), read-only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Container {
+    /// Without Docker's leading `/`.
+    pub name: String,
+    pub image: String,
+    /// `running`, `exited`, `restarting`, ...
+    pub state: String,
+    /// Docker's human text, e.g. `Up 3 hours (healthy)`.
+    pub status: String,
+    /// `healthy`, `unhealthy` or `starting` when the image has a health check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_secs: Option<i64>,
 }
 
 /// One systemd unit (spec §6).
@@ -119,15 +169,22 @@ pub struct Fleet {
     pub machines: Vec<FleetEntry>,
 }
 
+/// One machine of the fleet as the answering agent saw it. The answering machine comes first,
+/// then its `peers` in config order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FleetEntry {
     pub name: String,
     pub url: String,
+    /// The peer answered `/api/v1/machine` with a 2xx within the timeout.
     pub reachable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<MachineState>,
+    /// Why the peer is unreachable (timeout, connection refused, an HTTP status, ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// How long the peer took to answer, or to fail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latency_ms: Option<u64>,
 }
 
 /// One journal entry.

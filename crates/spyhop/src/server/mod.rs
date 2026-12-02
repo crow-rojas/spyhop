@@ -28,6 +28,8 @@ use spyhop_core::config::Os;
 
 pub use guard::{LocalGuard, TailnetGuard};
 
+use crate::metrics::Collector;
+
 /// Default and maximum `lines` of a log request (spec §5).
 const DEFAULT_LINES: u32 = 200;
 const MAX_LINES: u32 = 2000;
@@ -39,6 +41,7 @@ pub struct App<B> {
     pub os: Os,
     pub url: String,
     pub allow: Allowlist,
+    pub metrics: Collector,
 }
 
 pub fn version() -> String {
@@ -97,13 +100,28 @@ async fn health<B: Backend>(State(app): State<Arc<App<B>>>) -> Json<Health> {
 }
 
 async fn machine_state<B: Backend>(app: &App<B>) -> MachineState {
-    let report = app.backend.units().await;
+    let (report, metrics, containers) = tokio::join!(
+        app.backend.units(),
+        app.metrics.read(),
+        app.backend.containers()
+    );
+    let mut errors = report.errors;
+    let containers = match containers {
+        None => None,
+        Some(Ok(c)) => Some(c),
+        Some(Err(e)) => {
+            errors.push(e);
+            None
+        }
+    };
     MachineState {
         name: app.name.clone(),
         os: app.os,
         version: version(),
         units: report.units,
-        errors: report.errors,
+        metrics,
+        containers,
+        errors,
     }
 }
 
@@ -119,6 +137,7 @@ async fn fleet<B: Backend>(State(app): State<Arc<App<B>>>) -> Json<Fleet> {
         reachable: true,
         machine: Some(machine_state(&app).await),
         error: None,
+        latency_ms: None,
     };
     Json(Fleet { machines: vec![me] })
 }

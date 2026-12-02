@@ -6,6 +6,7 @@
 //! Compiles to an empty crate on other targets, so a workspace build on any OS succeeds.
 #![cfg(target_os = "linux")]
 
+pub mod docker;
 pub mod journal;
 pub mod passwd;
 pub mod systemd;
@@ -14,9 +15,9 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use spyhop_core::allowlist::{Allowlist, Manager, UnitRef, split_patterns};
-use spyhop_core::api::{BackendStatus, LogLine, UnitState};
+use spyhop_core::api::{BackendStatus, Container, LogLine, UnitState};
 use spyhop_core::backend::{Backend, LogsError, UnitsReport};
-use spyhop_core::config::Systemd as SystemdConfig;
+use spyhop_core::config::{Docker as DockerConfig, Systemd as SystemdConfig};
 use tokio::sync::Mutex;
 
 use crate::passwd::Account;
@@ -35,10 +36,11 @@ pub struct LinuxBackend {
     system: Mutex<Option<Systemd>>,
     user_bus: Mutex<Option<Systemd>>,
     cache: Mutex<Option<(Instant, UnitsReport)>>,
+    docker: Option<docker::Docker>,
 }
 
 impl LinuxBackend {
-    pub fn new(config: Option<&SystemdConfig>) -> LinuxBackend {
+    pub fn new(config: Option<&SystemdConfig>, docker: Option<&DockerConfig>) -> LinuxBackend {
         let (watch, control, user) = match config {
             Some(c) => (c.watch.clone(), c.control.clone(), c.user.clone()),
             None => Default::default(),
@@ -56,6 +58,7 @@ impl LinuxBackend {
             system: Mutex::new(None),
             user_bus: Mutex::new(None),
             cache: Mutex::new(None),
+            docker: docker.map(|d| docker::Docker::new(&d.socket)),
         }
     }
 
@@ -169,6 +172,12 @@ impl Backend for LinuxBackend {
             Err(e) => BackendStatus::degraded(format!("cannot read the system journal: {e}")),
         };
         health.insert("journal".into(), journal);
+        let docker = match self.containers().await {
+            None => BackendStatus::off("[docker] is not configured"),
+            Some(Ok(_)) => BackendStatus::ok(),
+            Some(Err(e)) => BackendStatus::off(e),
+        };
+        health.insert("docker".into(), docker);
         health
     }
 
@@ -192,5 +201,9 @@ impl Backend for LinuxBackend {
         let argv = journal::argv(unit, lines, uid)
             .ok_or_else(|| LogsError::Unavailable("no uid for user: unit".into()))?;
         journal::read(&argv).await.map_err(LogsError::Failed)
+    }
+
+    async fn containers(&self) -> Option<Result<Vec<Container>, String>> {
+        Some(self.docker.as_ref()?.containers().await)
     }
 }
