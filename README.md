@@ -1,0 +1,22 @@
+# Spyhop
+
+Watch over and arrange the machines your coding agents run on.
+
+Spyhop is a small Rust agent you run on each machine (Linux, WSL2, Windows, macOS) plus an
+[Orca](https://github.com/stablyai/orca) plugin that shows them all in one place. The agent
+reports systemd services and timers, their journal, Docker containers and CPU/memory; restarts
+the units you allow; keeps the agents' browser windows on the virtual desktop and monitor you
+assign them without stealing focus; and pauses heavy agent work while you play a game. It is
+reached over your Tailscale tailnet, so it has no login of its own: any device you own on the
+tailnet can read it and use the few actions `fleet.toml` allows (see the spec's security section).
+
+One file, `fleet.toml`, describes every machine.
+
+**Status: design.** Nothing is implemented yet. Read [docs/spec.md](docs/spec.md) for the
+design and [docs/plan.md](docs/plan.md) for the build order.
+
+Spyhop borrows proven approaches from [Beszel](https://github.com/henrygd/beszel),
+[VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor) and others; the spec
+credits each one where it is used.
+
+License: [MIT](LICENSE).

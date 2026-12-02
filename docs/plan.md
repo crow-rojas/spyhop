@@ -1,0 +1,240 @@
+# Spyhop: implementation plan
+
+Ordered by dependency and risk, no dates. Each task ships on its own: it merges to `main` with
+green CI and leaves the project usable at that level. The design is in [spec.md](spec.md); section
+references (§) point there. "Test" says how the task proves itself; Rust unit tests run in CI on
+every target, while anything that needs a real desktop, systemd or Tailscale is checked by hand on
+the worked-example fleet (crowpc, crowpc-dev, the Mac) and the result noted in the pull request.
+
+## Repository layout (created by task 0, filled in by the rest)
+
+```
+Cargo.toml                 workspace
+crates/
+  spyhop-core/             config (fleet.toml), API types (serde), unit allowlist, no OS code
+  spyhop-linux/            systemd over zbus, journal, X11/KWin window backends
+  spyhop-windows/          virtual desktops, window placement, game detection, scheduled tasks
+  spyhop-macos/            metrics only at first (§ Non-goals)
+  spyhop/                  the binary: `spyhop agent`, `spyhop mcp`, `spyhop check`
+                           axum server, MCP, phone page, peer client
+plugin/                    the Orca plugin (orca-plugin.json, worker/, src/ panel)
+web/                       the phone page (one HTML file, embedded with include_str!)
+examples/fleet.toml        the worked example (§ Config)
+docs/                      spec.md, plan.md, credits
+.github/workflows/         ci.yml, release.yml
+```
+
+OS crates compile only on their target (`[target.'cfg(...)'.dependencies]`), so `cargo test` on
+Linux never builds windows-rs.
+
+## 0. Skeleton and CI
+
+- Cargo workspace with the crates above as empty libs and the `spyhop` binary printing its
+  version; `rust-toolchain.toml` pinning stable; MIT headers; `CREDITS.md` started.
+- `.github/workflows/ci.yml`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo test` and `cargo build --release` on `ubuntu-latest`, `windows-latest` and
+  `macos-latest` (native targets; no cross-compiling).
+- Exit: CI green on all three OSes with an empty workspace.
+- Test: the workflow itself.
+
+## 1. fleet.toml and `spyhop check`
+
+- `spyhop-core::config`: serde structs for §4, `deny_unknown_fields`, defaults, validation
+  (unknown machine in `peers` or `detect_on`, a `user:` unit without `systemd.user`, a section that
+  does not fit the machine's `os`, a window rule with no matcher, an invalid `title` regex).
+- `spyhop check [--machine <name>]` loads the file, prints the resolved section for this machine
+  (picked by `--machine`, else by hostname) and exits non-zero on errors.
+- `examples/fleet.toml` is the crowpc/crowpc-dev/mac example from the spec; CI runs
+  `spyhop check` on it.
+- Exit: the example parses; every validation rule has a failing fixture.
+- Test: unit tests with fixtures in `crates/spyhop-core/tests/`.
+
+## 2. Thinnest slice: Linux/WSL agent serves units and journal
+
+The highest-value, lowest-risk path end to end: one machine, read-only.
+
+- `spyhop-linux::systemd`: `zbus_systemd` proxies (`systemd1`, `zbus-async-tokio`) for the system
+  manager and, through a `systemd-stdio-bridge` running as `systemd.user`, the user manager (§6;
+  root cannot open the user bus directly). `ListUnitsByPatterns` for the `watch` globs; properties
+  ActiveState, SubState, Result, ExecMainStatus, `NextElapseUSecRealtime`/`LastTriggerUSec` for
+  timers. Read per request, cached 2 s; no push yet.
+- `spyhop-linux::journal`: `journalctl -q -o json --unit=<u> -n N` (system units) or
+  `journalctl -q -o json _SYSTEMD_USER_UNIT=<u> _UID=<uid> -n N` (`user:` units; root's
+  `--user-unit` finds nothing, §6), spawned with a fixed argv (no shell), parsed line by line
+  (Cockpit's approach, §14). Units outside `watch` are refused before spawning.
+- `spyhop` binary: `spyhop agent` with axum on the two listeners of §10 (tailnet: Unix socket
+  `/run/spyhop/tailnet.sock`, root-only; local: `127.0.0.1:7307`, read-only); `GET /api/v1/health`,
+  `GET /api/v1/machine`, `GET /api/v1/fleet` (only itself until task 4),
+  `GET /api/v1/units/{unit}/logs?lines=`; the identity middleware on the tailnet listener
+  requiring `Tailscale-User-Login` in `[auth].allow`; the `Host` check on both.
+- Install doc: a systemd system unit (`RuntimeDirectory=spyhop`) and
+  `sudo tailscale serve --bg unix:/run/spyhop/tailnet.sock` (syntax from `tailscale serve --help`,
+  1.104).
+- Exit: on crowpc-dev, `curl https://crowpc-dev.<tailnet>.ts.net/api/v1/machine` from the Mac
+  lists the `mercado-*` timers and services, `ci-node` (user), `orca-serve`, `docker`,
+  `healthcheck-dev`; a log request returns the last lines of `mercado-chileautos.service` and of
+  the user unit `ci-node.service`. As the unprivileged user, connecting to the tailnet socket
+  fails; the local port answers reads, has no mutation route, and refuses `Host: evil.example`.
+- Test: unit tests for the allowlist, the journal argv builder, journal JSON parsing (captured
+  fixtures), the identity and `Host` middleware (axum `oneshot` with and without headers); manual
+  check above, including the user-manager bridge (if `systemd-stdio-bridge` cannot be wired into
+  zbus, a forked child that drops to the user's uid, and the PR says so).
+
+## 3. Orca plugin: the sidebar panel
+
+- Start from `orca plugin create plugin --template worker-panel` (Orca 1.4.282), which already
+  passes `validate` and ships `orca/testing` examples.
+- `plugin/orca-plugin.json`: `execution: "trusted-worker"`, `engines.orca: ">=1.4.246"` (TS
+  entries, settings, `plugin.request`), `pluginApi: 1`, `main: worker/main.ts`, one components
+  panel, settings (`seedUrl`, `pollSeconds`), capability `settings:own` only. Each later task adds
+  the access it uses and raises `engines.orca` to the newest `Since` (spec §12); nothing is
+  released before task 12, so this costs no user a second approval.
+- Worker: fetch `GET /api/v1/fleet` from `seedUrl` (task 2 serves only itself; the fleet fan-out
+  lands in task 4, so here the worker accepts a one-machine answer), answer the panel's
+  `fleet.get`, `unit.logs` requests, post `fleet.changed`. It keeps nothing it cannot rebuild
+  from one poll (workers may be stopped at any time).
+- Panel (`src/panel.tsx`, `ui: "components"`): Tabs per machine, a `Table` of units (state badge,
+  last run, next run), a `CodeView` with the selected unit's last 200 log lines, an empty state
+  when `seedUrl` is unset.
+- Exit: `orca plugin dev watch plugin --check` loads it (approve with the printed `--approve`);
+  `orca plugin shot` shows the crowpc-dev units; `orca plugin test plugin` passes.
+- Test: `orca/testing` `mountWorker` with a stubbed `fetch`, a `.check.ts` scenario for the panel
+  (empty, one machine, a failed unit).
+- CI: a Linux job downloads the pinned `orca-server-linux-x64.tar.gz` release asset and runs
+  `bin/orca-ide plugin validate plugin` and `bin/orca-ide plugin test plugin` (validate verified
+  offline 2026-12-02; `plugin check` on a runner is **UNVERIFIED**, add it if it runs headless).
+
+The first slice ends here: one Linux machine, its units and logs, in an Orca panel.
+
+## 4. Fleet fan-out and metrics (read-only)
+
+- Peer client in the agent: `GET /api/v1/fleet` returns this machine plus each peer's
+  `/api/v1/machine` fetched in parallel with a 2 s timeout, marking unreachable peers.
+- Metrics: `sysinfo` CPU, memory, disk, uptime, load (not on Windows); Docker container list over
+  the Docker socket with `bollard` (§6; read-only).
+- Exit: the panel shows every reachable machine from one seed URL, and a stopped peer shows as
+  unreachable within one poll.
+- Test: an integration test that runs two agents on temp sockets with a test identity header and
+  checks the fan-out and a dead peer.
+
+## 5. Control: start, stop, restart
+
+- `POST /api/v1/units/{unit}/{start,stop,restart}` on the tailnet listener only, for units that
+  match both `control` and `watch` (§4, §10); every call logged with the Tailscale login.
+- Panel: a Restart button on controllable units, calling the worker's `unit.restart` handler.
+- Exit: Restart on an allowed unit works from the panel; one outside `control` gets 403; the local
+  listener has no such route.
+- Test: unit tests for the allowlist on every mutating route and for the local listener having
+  none.
+
+## 6. Status bar and notifications
+
+- `contributes.statusBarItems`: one item, `Fleet`, whose `command` is `spyhop.refresh`; the worker
+  (kept running because the plugin has `main` and status bar items) sets `tone` success/warning/
+  danger from the fleet: danger when a watched unit is `failed` or a machine is unreachable,
+  warning when a timer missed its last run or game mode is on, success otherwise. Tooltip lists
+  the reasons. Adds `spyhop.refresh`, `notifications:show`, `storage:own`; `engines.orca` ≥ 1.4.248.
+- `notifications.show` once per transition to failed/unreachable, with a cooldown kept in
+  `storage`.
+- Exit: stopping a watched unit on crowpc-dev turns the item red and shows one notification.
+- Test: `mountWorker` tests for the traffic-light reducer and the notification cooldown.
+
+## 7. Windows agent: services, tasks and window rules (top risk)
+
+Window placement is the riskiest part (undocumented COM, §15); it comes before game mode
+because game mode reuses the Windows agent's process model.
+
+- Process model (§7): `spyhop agent` runs in the owner's interactive session, started by a
+  scheduled task "At log on" of that user (not a Windows service: session 0 sees no desktops or
+  windows). Tailscale for Windows serves it.
+- `spyhop-windows::tasks`: Task Scheduler COM (`ITaskService`) for the tasks listed in `watch`
+  (state, last run, last result, next run); `run`/`end` only for tasks in `control`.
+- `spyhop-windows::desktops`: one trait `VirtualDesktops { count, current, window_desktop,
+  move_window }` with two impls: `winvd` (undocumented `IVirtualDesktopManagerInternal`, all
+  features: `get_desktop_count`, `get_current_desktop`, `get_desktop_by_window`,
+  `move_window_to_desktop`) and the documented `IVirtualDesktopManager` (read
+  `GetWindowDesktopId` only). On
+  start the agent probes `winvd`; if the build is unsupported it falls back to read-only
+  (and the next step is a VD.ahk-style IID table keyed by build, spec §14), reports
+  `window_rules: "degraded"` and keeps monitor placement working.
+- `spyhop-windows::windows`: enumerate top-level windows, match rules (§8) by window
+  title regex, executable and, if verified, per-window AppUserModelID; move to the rule's
+  desktop and monitor with `SetWindowPos(..., SWP_NOACTIVATE | SWP_NOZORDER)`; never
+  `SetForegroundWindow`. Triggered by `SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_NAMECHANGE)`
+  plus a reconcile every 30 s.
+- API: `GET /api/v1/windows` (windows, their desktop/monitor, the matching rule),
+  `POST /api/v1/windows/apply` (run the rules now).
+- Exit: on crowpc (build 26300), «Agents» and «Extraction» Chrome windows land on desktop 2 when
+  opened from desktop 1 and the foreground window does not change; if `winvd` fails on 26300 the
+  agent says `degraded` instead of crashing and the panel shows it.
+- Test: rule matching is pure and unit-tested; a manual script on crowpc logs the foreground
+  window before and after each move. Record the result of the 26300 probe and of the
+  AppUserModelID check (spec §8) in the PR.
+
+## 8. Game mode
+
+- Detection on Windows (§9): `SHQueryUserNotificationState` in
+  {`QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_BUSY`} for 10 s, or the foreground window's executable
+  in `[game_mode].games`, or a manual toggle; off after 60 s without any.
+- Actions: on the Windows agent, end the scheduled tasks in `[game_mode].pause_tasks`; it then
+  calls `POST /api/v1/game-mode` on each peer in `[machines.<x>.game_mode].peers`, whose Linux agent stops the
+  timers in `pause_timers` and freezes the services in `freeze_units` (systemd `FreezeUnit`),
+  remembering what it changed in a state file so `off` restores exactly that, after a crash too.
+  The peer pause is a lease renewed every 60 s and released after 5 minutes of silence (spec §9).
+- `GET /api/v1/game-mode`, `POST /api/v1/game-mode {on|off|auto}`; plugin commands
+  `spyhop.gameMode.toggle` and `spyhop.gameMode.auto` call it (added here, not earlier, so no
+  command exists that does nothing); the status bar shows warning.
+- Exit: starting a full-screen game on crowpc pauses the `mercado-*` timers in WSL within 15 s,
+  and quitting restores them; killing the WSL agent mid-game and restarting it restores too;
+  killing the Windows agent mid-game restores the WSL timers within 5 minutes.
+- Test: unit tests for the state machine (hysteresis, manual override wins), the lease and the
+  restore state file; manual check above.
+
+## 9. MCP server for agents
+
+- `spyhop mcp` (stdio) and `POST /mcp` (streamable HTTP on loopback) with `rmcp`, read-only tools:
+  `fleet_status`, `unit_status`, `unit_logs` (bounded lines), `game_mode`, `window_rules`.
+- Plugin manifest adds `contributes.mcpServers: [{ "name": "spyhop", "url":
+  "http://127.0.0.1:7307/mcp" }]` (D7), raising `engines.orca` to `>=1.4.276`.
+- Exit: a Claude Code agent launched by Orca on crowpc-dev answers "is game mode on and which
+  mercado timers failed today?" from the tools. If the plugin's server does not reach agents on
+  the remote Orca server (spec Q4), the PR records that and the README documents adding it by hand.
+- Test: rmcp in-process client tests per tool, and a request with a foreign `Origin` refused;
+  manual check above.
+
+## 10. Linux window backends
+
+- `spyhop-linux::x11`: x11rb, EWMH `_NET_WM_DESKTOP` client message to the root window,
+  `_NET_CLIENT_LIST` to enumerate, `WM_CLASS`/`_NET_WM_NAME` to match; no `_NET_ACTIVE_WINDOW`.
+- `spyhop-linux::kwin`: load a generated KWin script over D-Bus (`org.kde.kwin.Scripting`) that
+  moves matching windows to a desktop and output without activating them (Plasma 6).
+- Backend picked from `[machines.x.windows].backend` (`auto` reads `XDG_CURRENT_DESKTOP`).
+- Exit: on the office tower, the agent Chrome lands on desktop 2 without focus change.
+- Test: rule matching shared with task 7; manual check per backend.
+
+## 11. Phone page
+
+- `web/index.html` (one file, no build), served at `/` by every agent: fleet traffic light,
+  machines, failed units, game mode toggle; polls the same `/api/v1/fleet`.
+- Exit: opens on the phone over Tailscale and toggles game mode.
+- Test: a smoke test that `/` serves the embedded file; manual check on the phone.
+
+## 12. Release and catalog listing
+
+- `dist` (crate `cargo-dist`) for GitHub Releases with archives and shell/PowerShell installers for
+  linux-x64, linux-arm64, windows-x64, macOS arm64/x64; `release.yml` generated by `dist init`.
+- Plugin: tag `vX.Y.Z` with the same version in `orca-plugin.json`; add the `orca-plugin` repo
+  topic; check `https://orca.dev/plugins/crow-rojas/spyhop`; `orca plugin release-entry plugin`
+  for a community-catalog entry with `source.path: "plugin"` (whether the directory lists a
+  plugin outside the repository root is spec Q10). Cover image and screenshots per the manifest
+  limits.
+- Exit: `orca plugin install crow-rojas/spyhop` on a clean Orca installs it; a release ships
+  binaries for every target.
+- Test: the plugin checks already in CI; installing from the tag on the Mac.
+
+## Later (not planned)
+
+macOS window placement (§11), Hyprland/Sway backends (IPC is simple; add when someone
+runs them), push updates (`Subscribe`/`PropertiesChanged` and a WebSocket `/api/v1/events`),
+Docker restart, metrics history, Windows event log, app-capability grants for mutation (spec Q9),
+pausing Orca agents themselves (needs an Orca host method that does not exist yet).
