@@ -11,9 +11,14 @@ const url = (globalThis as { process?: { env: Record<string, string | undefined>
   .SPYHOP_LIVE_URL
 
 if (url) test('live: the worker polls the agent and the panel draws it', async () => {
-  const worker = await mountWorker(main, { host: mockHost({ settings: { seedUrl: url } }) })
+  const host = mockHost({ settings: { seedUrl: url } })
+  const worker = await mountWorker(main, { host })
   const view = await worker.request('fleet.get')
   assert.equal(view.error, null)
+  const bar = host.callsOf('statusBar.update').at(-1) as { tone: string; tooltip: string } | undefined
+  assert.ok(bar, 'the worker sets the status bar item')
+  console.log(`live: status bar ${bar.tone}: ${bar.tooltip.replace(/\n/g, ' ')}`)
+  console.log(`live: notifications ${JSON.stringify(host.callsOf('notifications.show'))}`)
   const me = view.machines[0]
   assert.ok(me.reachable && me.machine, JSON.stringify(me))
   console.log(`live: ${me.name}: ${me.machine.units.length} units, ${me.machine.units.filter((u) => u.failed).length} failed`)

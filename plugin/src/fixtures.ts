@@ -4,7 +4,8 @@
 // Agent answers shaped like crowpc-dev's (unit names from docs/spec.md §4), for tests and checks.
 import './protocol'
 
-const NOW_USEC = Date.UTC(2026, 11, 2, 20, 0, 0) * 1000
+// Relative to the real clock: the worker judges timers against Date.now().
+const NOW_USEC = Date.now() * 1000
 
 export function unit(name: string, extra: Partial<SpyhopUnit> = {}): SpyhopUnit {
   return {

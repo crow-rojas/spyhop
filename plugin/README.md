@@ -7,11 +7,28 @@ systemd units and timers (state, last and next run) and the selected unit's last
   `GET <Agent URL>/api/v1/fleet` every *Poll interval* seconds and answers the panel's
   `fleet.get`, `fleet.refresh` and `unit.logs` requests. Panels have no network of their own.
 - `src/panel.tsx`: the panel (Orca components, no build step). `src/protocol.ts` types both sides.
-- Access it asks for: its own settings (`settings:own`). Nothing else yet.
+- `worker/health.ts`: the status bar traffic light and when to notify (pure rules, tested).
+- Access it asks for: its own settings and storage, and desktop notifications
+  (`settings:own`, `storage:own`, `notifications:show`). Orca 1.4.248 or newer.
+
+## Status bar and notifications
+
+A **Fleet** item in the status bar follows every poll:
+
+- red (`danger`): a watched unit failed, a machine is unreachable, or the agent at Agent URL
+  did not answer;
+- yellow (`warning`): a timer is more than 5 minutes past its next run, or an agent reported
+  partial data (for example its user manager did not answer);
+- green (`success`) otherwise; grey before the Agent URL is set.
+
+Its text counts the problems (`Fleet 2`), and its tooltip lists them. Pressing it runs
+**Spyhop: refresh fleet**, which polls at once. Each time something turns red you get one desktop
+notification for everything that turned red in that poll. The same problem does not notify again
+for an hour, even if it clears and comes back. Yellow never notifies.
 
 ## Install on the Mac (from the repository folder)
 
-Prerequisites: Orca 1.4.247 or newer, and a Spyhop agent published on the tailnet
+Prerequisites: Orca 1.4.248 or newer, and a Spyhop agent published on the tailnet
 (`docs/install-linux.md`, steps 1 to 3, on crowpc-dev). Check it from the Mac first:
 
 ```sh
@@ -34,9 +51,15 @@ That should print JSON with `"machine":"crowpc-dev"`. A 403 means your login is 
 4. Open the **Spyhop** panel in the right sidebar (`orca plugin open local.spyhop` from a
    terminal works too).
 
-The panel should show a `crowpc-dev` tab with the `mercado-*` timers and services, `orca-serve`,
+The **Fleet** item should turn green (or red, listing the peers that are not installed yet,
+such as `crowpc` and `mac` from the example `peers`). The panel should show a `crowpc-dev` tab with the `mercado-*` timers and services, `orca-serve`,
 `docker`, `tailscaled`, `healthcheck-dev` and the `user:ci-node*` units. Click a unit to see its
 log. To see it the way Orca draws it, `orca plugin shot local.spyhop` saves a PNG.
+
+Task 6's exit check, which changes crowpc-dev, so only with the CTO's go-ahead: stop a watched
+unit that is safe to stop for a minute (`sudo systemctl stop mercado-dashboard.service` on
+crowpc-dev, then `start` again). Within one poll the item turns red, and exactly one notification
+names the unit. After `start` it goes back to green with no new notification.
 
 If the panel says **Cannot reach the agent**, the message is what the worker got: a timeout
 means the Mac cannot reach the tailnet name, `HTTP 403` is the login check, `HTTP 421` the host

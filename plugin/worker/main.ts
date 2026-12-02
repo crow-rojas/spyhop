@@ -6,6 +6,7 @@
 // It keeps nothing it cannot rebuild from one poll, because Orca may stop a worker at any time.
 import type { OrcaWorkerApi } from 'orca/worker'
 import '../src/protocol'
+import { ALERTS_KEY, alertStep, assess, notification, parseAlerts } from './health'
 
 const FETCH_TIMEOUT_MS = 5000
 const DEFAULT_POLL_SECONDS = 15
@@ -81,7 +82,36 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     }
     orca.panels.post('fleet.changed', view)
+    await reflect(view)
     return view
+  }
+
+  let lastBar = ''
+
+  /** The status bar item and notifications follow each poll (plan task 6). A failure here is
+   *  logged and never fails the poll. */
+  async function reflect(current: SpyhopFleetView): Promise<void> {
+    const now = Date.now()
+    const light = assess(current, now)
+    const bar = { id: 'fleet', text: light.text, tone: light.tone, tooltip: light.tooltip }
+    const signature = JSON.stringify(bar)
+    if (signature !== lastBar && orca.host.has('statusBar.update')) {
+      try {
+        await orca.host.call('statusBar.update', bar)
+        lastBar = signature
+      } catch (error) {
+        orca.log(`status bar update failed: ${describe(error)}`)
+      }
+    }
+    try {
+      const stored = parseAlerts(await orca.storage.get(ALERTS_KEY))
+      const { alerts, notify } = alertStep(stored, light.problems, now)
+      // Stored before notifying, so a restart in between cannot notify twice.
+      if (JSON.stringify(alerts) !== JSON.stringify(stored)) await orca.storage.set(ALERTS_KEY, alerts)
+      if (notify.length > 0) await orca.host.call('notifications.show', notification(notify))
+    } catch (error) {
+      orca.log(`notification failed: ${describe(error)}`)
+    }
   }
 
   /** One poll at a time; callers arriving meanwhile share it. */
@@ -106,6 +136,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('fleet.refresh', () => pollOnce())
+
+  // The status bar item's command: poll now and say what the light shows.
+  orca.commands.register('spyhop.refresh', async () => {
+    return assess(await pollOnce(), Date.now()).tooltip
+  })
 
   orca.panels.handle('unit.logs', async ({ machine, unit, lines }) => {
     const index = view.machines.findIndex((m) => m.name === machine)
@@ -132,7 +167,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     void schedule().then(() => pollOnce())
   })
 
-  void schedule()
+  // With status bar items Orca starts the worker when the plugin is enabled: poll right away.
+  void schedule().then(() => pollOnce())
 }
 
 export function deactivate(): void {

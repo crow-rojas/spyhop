@@ -185,6 +185,17 @@ The first slice ends here: one Linux machine, its units and logs, in an Orca pan
   `storage`.
 - Exit: stopping a watched unit on crowpc-dev turns the item red and shows one notification.
 - Test: `mountWorker` tests for the traffic-light reducer and the notification cooldown.
+- Built 2026-12-02 (`worker/health.ts`). Rules as written: "missed its last run" means an active
+  timer more than 5 minutes past `next_elapse_usec`. Partial data (`errors` from an agent) counts
+  as a warning too. An unreachable seed agent is red without re-judging the stale machines. All the
+  problems that turn red in one poll share one notification. The cooldown is one hour per problem
+  key, kept in `storage` as `alerts`, and written before notifying so a worker restart cannot
+  notify twice. The item is only updated when it changes. The worker also polls once at
+  activation, since status bar items start it with the plugin. Tests: the pure rules, plus
+  `mountWorker` checking the `statusBar.update` and `notifications.show` calls. Live against the
+  agent run by hand on crowpc-dev, it went red with one notification for the example's two
+  placeholder peers. The exit check on the Mac needs the agent installed and a watched unit
+  stopped, both machine changes for the CTO (`plugin/README.md`).
 
 ## 7. Windows agent: services, tasks and window rules (top risk)
 

@@ -7,12 +7,36 @@
   "description": "Watch over the machines your coding agents run on: systemd units, timers and their logs.",
   "license": "MIT",
   "repository": "https://github.com/crow-rojas/spyhop",
-  "engines": { "orca": ">=1.4.247" },
+  "engines": {
+    "orca": ">=1.4.248"
+  },
   "pluginApi": 1,
   "main": "worker/main.ts",
   "contributes": {
     "panels": [
-      { "id": "fleet", "title": "Spyhop", "icon": "activity", "entry": "src/panel.tsx", "ui": "components" }
+      {
+        "id": "fleet",
+        "title": "Spyhop",
+        "icon": "activity",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "fleet",
+        "text": "Fleet",
+        "icon": "activity",
+        "tone": "neutral",
+        "tooltip": "Spyhop",
+        "command": "spyhop.refresh"
+      }
+    ],
+    "commands": [
+      {
+        "id": "spyhop.refresh",
+        "title": "Spyhop: refresh fleet"
+      }
     ],
     "settings": [
       {
@@ -21,8 +45,24 @@
         "type": "string",
         "placeholder": "https://machine.tailnet.ts.net"
       },
-      { "key": "pollSeconds", "title": "Poll interval (s)", "type": "integer", "default": 15, "minimum": 5 }
+      {
+        "key": "pollSeconds",
+        "title": "Poll interval (s)",
+        "type": "integer",
+        "default": 15,
+        "minimum": 5
+      }
     ]
   },
-  "capabilities": [{ "kind": "settings:own" }]
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
 }
