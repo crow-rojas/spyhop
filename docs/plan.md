@@ -34,6 +34,11 @@ Linux never builds windows-rs.
 - `.github/workflows/ci.yml`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test` and `cargo build --release` on `ubuntu-latest`, `windows-latest` and
   `macos-latest` (native targets; no cross-compiling).
+- `plugin/orca-plugin.json`: a placeholder `declarative` manifest with no contributions (declarative
+  plugins must not set `pluginApi`), so a Linux CI job can run `bin/orca-ide plugin validate plugin`
+  from the pinned `orca-server-linux-x64.tar.gz` (v1.4.282, SHA-256 pinned in the workflow) from day
+  one. Verified 2026-12-02: that CLI validates with its bundled Node in an empty environment.
+  `plugin test` exits 1 when a folder has no `*.test.ts(x)`, so it joins CI in task 3.
 - Exit: CI green on all three OSes with an empty workspace.
 - Test: the workflow itself.
 
@@ -83,7 +88,10 @@ The highest-value, lowest-risk path end to end: one machine, read-only.
 ## 3. Orca plugin: the sidebar panel
 
 - Start from `orca plugin create plugin --template worker-panel` (Orca 1.4.282), which already
-  passes `validate` and ships `orca/testing` examples.
+  passes `validate` and ships `orca/testing` examples. Seen 2026-12-02 on crowpc-dev: the headless
+  orca-server 1.4.287 install writes the template but fails on the typings step (`ENOENT ...
+  resources/plugins/declarative/orca.d.ts`); run it from the desktop Orca or add the typings with
+  `orca plugin types`. It replaces task 0's placeholder manifest.
 - `plugin/orca-plugin.json`: `execution: "trusted-worker"`, `engines.orca: ">=1.4.246"` (TS
   entries, settings, `plugin.request`), `pluginApi: 1`, `main: worker/main.ts`, one components
   panel, settings (`seedUrl`, `pollSeconds`), capability `settings:own` only. Each later task adds
@@ -100,9 +108,9 @@ The highest-value, lowest-risk path end to end: one machine, read-only.
   `orca plugin shot` shows the crowpc-dev units; `orca plugin test plugin` passes.
 - Test: `orca/testing` `mountWorker` with a stubbed `fetch`, a `.check.ts` scenario for the panel
   (empty, one machine, a failed unit).
-- CI: a Linux job downloads the pinned `orca-server-linux-x64.tar.gz` release asset and runs
-  `bin/orca-ide plugin validate plugin` and `bin/orca-ide plugin test plugin` (validate verified
-  offline 2026-12-02; `plugin check` on a runner is **UNVERIFIED**, add it if it runs headless).
+- CI: the Linux plugin job from task 0 (`bin/orca-ide plugin validate plugin`) adds
+  `bin/orca-ide plugin test plugin` (validate verified offline 2026-12-02; `plugin check` on a
+  runner is **UNVERIFIED**, add it if it runs headless).
 
 The first slice ends here: one Linux machine, its units and logs, in an Orca panel.
 

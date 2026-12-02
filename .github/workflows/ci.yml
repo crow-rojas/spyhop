@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  # Headless Orca CLI for the plugin checks (spec §13). Bump both together; the hash is the
+  # release's own orca-server-sha256sums.txt entry, pinned here so a replaced asset fails CI.
+  ORCA_VERSION: v1.4.282
+  ORCA_SHA256: 0ae09e757e5d3c86c4e7b960364521a6688db84d73bdebcec195dc658af81230
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all --check
+
+  rust:
+    name: rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --workspace --release
+      - run: cargo run --release -p spyhop
+
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the headless Orca CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$ORCA_VERSION" -R stablyai/orca -p orca-server-linux-x64.tar.gz -D "$RUNNER_TEMP"
+          echo "$ORCA_SHA256  $RUNNER_TEMP/orca-server-linux-x64.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/orca"
+          tar -xzf "$RUNNER_TEMP/orca-server-linux-x64.tar.gz" -C "$RUNNER_TEMP/orca" --strip-components=1
+      - name: Validate the plugin
+        run: '"$RUNNER_TEMP/orca/bin/orca-ide" plugin validate plugin'
