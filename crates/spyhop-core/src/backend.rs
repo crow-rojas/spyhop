@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Cristóbal Rojas
+
+//! What an OS backend gives the agent's HTTP server. The server checks the allowlist before
+//! calling in; a backend never sees a unit outside `watch`.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+
+use crate::allowlist::UnitRef;
+use crate::api::{BackendStatus, LogLine, UnitState};
+
+/// Units read in one pass, with what went wrong on the way.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UnitsReport {
+    pub units: Vec<UnitState>,
+    pub errors: Vec<String>,
+}
+
+/// Why a log read failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LogsError {
+    /// The backend cannot serve logs for this unit (e.g. `user:` units without `systemd.user`).
+    Unavailable(String),
+    /// Reading failed.
+    Failed(String),
+}
+
+pub trait Backend: Send + Sync + 'static {
+    /// Status of each backend, keyed by name (`systemd`, `systemd_user`, `journal`).
+    fn health(&self) -> impl Future<Output = BTreeMap<String, BackendStatus>> + Send;
+
+    /// Every loaded unit that matches `watch`.
+    fn units(&self) -> impl Future<Output = UnitsReport> + Send;
+
+    /// The last `lines` journal entries of a watched unit, oldest first.
+    fn logs(
+        &self,
+        unit: &UnitRef,
+        lines: u32,
+    ) -> impl Future<Output = Result<Vec<LogLine>, LogsError>> + Send;
+}
