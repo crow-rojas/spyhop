@@ -2,44 +2,35 @@
 // Copyright (c) 2026 Cristóbal Rojas
 
 //! `spyhop agent`: serve this machine on the local and tailnet listeners.
+//!
+//! Linux serves systemd, the journal and Docker; other OSes serve metrics and the fleet only
+//! until their backends land (Windows: plan task 7).
 
-#[cfg(target_os = "linux")]
 use std::net::{Ipv4Addr, SocketAddr};
-#[cfg(target_os = "linux")]
-use std::path::PathBuf;
-#[cfg(target_os = "linux")]
 use std::sync::Arc;
 
-use spyhop_core::config::{Fleet, Selected};
+use spyhop_core::allowlist::Allowlist;
+use spyhop_core::backend::Backend;
+use spyhop_core::config::{Fleet, Os, Selected};
 
-#[cfg(target_os = "linux")]
+use crate::metrics::Collector;
+use crate::peers::{self, PeerClient};
 use crate::server::{self, App, LocalGuard, TailnetGuard};
 
-/// Where the tailnet socket goes: systemd's `$RUNTIME_DIRECTORY` (`RuntimeDirectory=spyhop`),
-/// else `/run/spyhop`. Only the directory is configurable, never a TCP address (spec §10).
-#[cfg(target_os = "linux")]
-fn tailnet_socket_path() -> PathBuf {
-    let dir = std::env::var("RUNTIME_DIRECTORY")
-        .ok()
-        .and_then(|d| d.split(':').next().map(str::to_owned))
-        .filter(|d| !d.is_empty())
-        .unwrap_or_else(|| "/run/spyhop".to_owned());
-    PathBuf::from(dir).join("tailnet.sock")
-}
-
-#[cfg(target_os = "linux")]
 pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
-    use spyhop_core::allowlist::Allowlist;
-    use spyhop_core::config::Os;
-
     let m = selected.machine;
-    if m.os != Os::Linux {
+    if m.os != Os::current() {
         return Err(format!(
-            "[machines.{}] is os {}, this agent runs on linux",
-            selected.name, m.os
+            "[machines.{}] is os {}, this agent runs on {}",
+            selected.name,
+            m.os,
+            Os::current()
         ));
     }
+    #[cfg(target_os = "linux")]
     let backend = spyhop_linux::LinuxBackend::new(m.systemd.as_ref(), m.docker.as_ref());
+    #[cfg(not(target_os = "linux"))]
+    let backend = crate::basic::MetricsOnly;
     let allow = m
         .systemd
         .as_ref()
@@ -54,71 +45,136 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
         os: m.os,
         url: m.url.clone(),
         allow,
-        metrics: crate::metrics::Collector::new(),
+        metrics: Collector::new(),
+        peers: peers::from_config(fleet, selected.name),
+        peer_client: PeerClient::new()?,
     });
+    serve(fleet, selected, app).await
+}
 
+async fn serve<B: Backend>(
+    fleet: &Fleet,
+    selected: Selected<'_>,
+    app: Arc<App<B>>,
+) -> Result<(), String> {
     let port = fleet.auth.port;
     let local = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
         .map_err(|e| format!("cannot listen on 127.0.0.1:{port}: {e}"))?;
-    let socket_path = tailnet_socket_path();
-    let tailnet = bind_private_socket(&socket_path)?;
-    tracing::info!(machine = selected.name, %port, socket = %socket_path.display(), "spyhop agent listening");
+    let (tailnet, at, _cleanup) = tailnet::bind(port).await?;
+    tracing::info!(
+        machine = selected.name,
+        %port,
+        tailnet = at,
+        peers = app.peers.len(),
+        "spyhop agent listening"
+    );
 
     let local_app = server::local_router(app.clone(), LocalGuard { port });
     let tailnet_app = server::tailnet_router(
         app,
-        TailnetGuard::from_url(&m.url, fleet.auth.allow.clone()),
+        TailnetGuard::from_url(&selected.machine.url, fleet.auth.allow.clone()),
     );
-    let result = tokio::select! {
+    tokio::select! {
         r = axum::serve(local, local_app) => r.map_err(|e| format!("local listener: {e}")),
         r = axum::serve(tailnet, tailnet_app) => r.map_err(|e| format!("tailnet listener: {e}")),
         () = shutdown() => Ok(()),
-    };
-    let _ = std::fs::remove_file(&socket_path);
-    result
+    }
+}
+
+/// Removes the tailnet socket when the agent stops.
+struct Cleanup(Option<std::path::PathBuf>);
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// The tailnet listener (spec §10): on Linux a root-only Unix socket that `tailscale serve`
+/// proxies to; elsewhere `127.0.0.1:<port+1>`, where a local process could forge the identity
+/// header (spec Q5). Only the socket's directory or the port is configurable, never an address.
+#[cfg(target_os = "linux")]
+mod tailnet {
+    use std::path::{Path, PathBuf};
+
+    use super::Cleanup;
+
+    pub async fn bind(_port: u16) -> Result<(tokio::net::UnixListener, String, Cleanup), String> {
+        let path = socket_path();
+        let listener = bind_private_socket(&path)?;
+        Ok((listener, path.display().to_string(), Cleanup(Some(path))))
+    }
+
+    /// Where the tailnet socket goes: systemd's `$RUNTIME_DIRECTORY` (`RuntimeDirectory=spyhop`),
+    /// else `/run/spyhop`.
+    fn socket_path() -> PathBuf {
+        let dir = std::env::var("RUNTIME_DIRECTORY")
+            .ok()
+            .and_then(|d| d.split(':').next().map(str::to_owned))
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| "/run/spyhop".to_owned());
+        PathBuf::from(dir).join("tailnet.sock")
+    }
+
+    /// Binds a Unix socket that only our user (root, in production) can connect to: bound under
+    /// a temporary name, chmod 0600, then renamed into place, so it is never reachable with
+    /// looser permissions. A stale socket from a previous run is replaced.
+    pub fn bind_private_socket(path: &Path) -> Result<tokio::net::UnixListener, String> {
+        use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+
+        let tmp = path.with_extension(format!("sock.{}", std::process::id()));
+        let _ = std::fs::remove_file(&tmp);
+        let listener = tokio::net::UnixListener::bind(&tmp)
+            .map_err(|e| format!("cannot bind {}: {e}", tmp.display()))?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("cannot chmod {}: {e}", tmp.display()))?;
+        if let Ok(meta) = std::fs::symlink_metadata(path)
+            && !meta.file_type().is_socket()
+        {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("{} exists and is not a socket", path.display()));
+        }
+        std::fs::rename(&tmp, path)
+            .map_err(|e| format!("cannot move the socket to {}: {e}", path.display()))?;
+        Ok(listener)
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
-pub async fn run(_fleet: &Fleet, _selected: Selected<'_>) -> Result<(), String> {
-    Err(
-        "the agent runs on Linux only so far (Windows: plan task 7; macOS metrics: plan task 4)"
-            .into(),
-    )
-}
+mod tailnet {
+    use std::net::{Ipv4Addr, SocketAddr};
 
-/// Binds a Unix socket that only our user (root, in production) can connect to: bound under a
-/// temporary name, chmod 0600, then renamed into place, so it is never reachable with looser
-/// permissions. A stale socket from a previous run is replaced.
-#[cfg(target_os = "linux")]
-fn bind_private_socket(path: &std::path::Path) -> Result<tokio::net::UnixListener, String> {
-    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    use super::Cleanup;
 
-    let tmp = path.with_extension(format!("sock.{}", std::process::id()));
-    let _ = std::fs::remove_file(&tmp);
-    let listener = tokio::net::UnixListener::bind(&tmp)
-        .map_err(|e| format!("cannot bind {}: {e}", tmp.display()))?;
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
-        .map_err(|e| format!("cannot chmod {}: {e}", tmp.display()))?;
-    if let Ok(meta) = std::fs::symlink_metadata(path)
-        && !meta.file_type().is_socket()
-    {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("{} exists and is not a socket", path.display()));
+    pub async fn bind(port: u16) -> Result<(tokio::net::TcpListener, String, Cleanup), String> {
+        let port = port
+            .checked_add(1)
+            .ok_or("[auth].port 65535 leaves no port for the tailnet listener")?;
+        let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+            .await
+            .map_err(|e| format!("cannot listen on 127.0.0.1:{port}: {e}"))?;
+        Ok((listener, format!("127.0.0.1:{port}"), Cleanup(None)))
     }
-    std::fs::rename(&tmp, path)
-        .map_err(|e| format!("cannot move the socket to {}: {e}", path.display()))?;
-    Ok(listener)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use tailnet::bind_private_socket;
+
 async fn shutdown() {
-    use tokio::signal::unix::{SignalKind, signal};
-    let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
-    tokio::select! {
-        _ = term.recv() => {}
-        _ = tokio::signal::ctrl_c() => {}
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
     }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
     tracing::info!("shutting down");
 }
 

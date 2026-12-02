@@ -8,8 +8,8 @@
 //! - Tailnet: what `tailscale serve` proxies to (a root-only Unix socket on Linux); `Host` must be
 //!   this machine's serve host name and `Tailscale-User-Login` must be in `[auth].allow`.
 //!
-//! Both serve the same read routes in this task; mutation routes (plan task 5) go on the tailnet
-//! router only.
+//! Both serve the same read routes; mutation routes (plan task 5) go on the tailnet router only.
+//! `GET /api/v1/fleet` fans out to the peers' tailnet URLs on either listener (spec §5).
 
 mod guard;
 
@@ -26,9 +26,12 @@ use spyhop_core::api::{ApiError, Fleet, FleetEntry, Health, Logs, MachineState};
 use spyhop_core::backend::{Backend, LogsError};
 use spyhop_core::config::Os;
 
+#[cfg(test)]
+pub use guard::LOGIN_HEADER;
 pub use guard::{LocalGuard, TailnetGuard};
 
 use crate::metrics::Collector;
+use crate::peers::{Peer, PeerClient};
 
 /// Default and maximum `lines` of a log request (spec §5).
 const DEFAULT_LINES: u32 = 200;
@@ -42,6 +45,9 @@ pub struct App<B> {
     pub url: String,
     pub allow: Allowlist,
     pub metrics: Collector,
+    /// `[machines.<me>].peers` with their URLs.
+    pub peers: Vec<Peer>,
+    pub peer_client: PeerClient,
 }
 
 pub fn version() -> String {
@@ -129,17 +135,21 @@ async fn machine<B: Backend>(State(app): State<Arc<App<B>>>) -> Json<MachineStat
     Json(machine_state(&app).await)
 }
 
-/// Only this machine until the peer fan-out of plan task 4.
+/// This machine first, then each peer's `/api/v1/machine`, all read at once (spec §5).
 async fn fleet<B: Backend>(State(app): State<Arc<App<B>>>) -> Json<Fleet> {
+    let (me, peers) = tokio::join!(machine_state(&app), app.peer_client.fetch_all(&app.peers));
     let me = FleetEntry {
         name: app.name.clone(),
         url: app.url.clone(),
         reachable: true,
-        machine: Some(machine_state(&app).await),
+        machine: Some(me),
         error: None,
         latency_ms: None,
     };
-    Json(Fleet { machines: vec![me] })
+    let mut machines = Vec::with_capacity(1 + peers.len());
+    machines.push(me);
+    machines.extend(peers);
+    Json(Fleet { machines })
 }
 
 #[derive(Deserialize)]

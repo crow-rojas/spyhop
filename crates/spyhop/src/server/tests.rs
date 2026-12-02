@@ -68,17 +68,23 @@ const HOST: &str = "crowpc-dev.tail1.ts.net";
 const LOGIN: &str = "owner@example.com";
 
 fn app() -> Arc<App<Fake>> {
-    Arc::new(App {
+    Arc::new(named_app("crowpc-dev", &format!("https://{HOST}"), vec![]))
+}
+
+fn named_app(name: &str, url: &str, peers: Vec<Peer>) -> App<Fake> {
+    App {
         backend: Fake::default(),
-        name: "crowpc-dev".into(),
+        name: name.into(),
         os: Os::Linux,
-        url: format!("https://{HOST}"),
+        url: url.into(),
         allow: Allowlist {
             watch: vec!["mercado-*.service".into(), "user:ci-node.service".into()],
             control: vec!["mercado-*.service".into()],
         },
         metrics: Collector::new(),
-    })
+        peers,
+        peer_client: PeerClient::new().unwrap(),
+    }
 }
 
 fn local(app: Arc<App<Fake>>) -> Router {
@@ -193,6 +199,7 @@ async fn tailnet_requires_an_allowed_login() {
     let (status, body) = send(tailnet(app()), get_tailnet("/api/v1/fleet", Some(LOGIN))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["machines"][0]["reachable"], true);
+    assert_eq!(body["machines"].as_array().unwrap().len(), 1, "no peers");
 }
 
 #[tokio::test]
@@ -255,4 +262,168 @@ async fn logs_only_for_watched_units() {
             "user:ci-node.service 2000"
         ]
     );
+}
+
+#[cfg(unix)]
+mod fleet {
+    //! Fan-out (plan task 4): agents on temp Unix sockets, reached with a test identity header
+    //! in place of `tailscale serve`.
+
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    struct Dir(PathBuf);
+
+    impl Dir {
+        fn new(tag: &str) -> Dir {
+            let d = std::env::temp_dir().join(format!("spyhop-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Dir(d)
+        }
+        fn sock(&self, name: &str) -> PathBuf {
+            self.0.join(format!("{name}.sock"))
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn url(name: &str) -> String {
+        format!("http://{name}.tail1.ts.net")
+    }
+
+    /// Serves a peer agent's tailnet router on `path`, as `tailscale serve` would reach it.
+    fn serve_peer(name: &str, path: &Path) -> tokio::task::JoinHandle<()> {
+        let app = Arc::new(named_app(name, &url(name), vec![]));
+        let router = tailnet_router(app, TailnetGuard::from_url(&url(name), vec![LOGIN.into()]));
+        let listener = tokio::net::UnixListener::bind(path).unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        })
+    }
+
+    fn peer(name: &str) -> Peer {
+        Peer {
+            name: name.into(),
+            url: url(name),
+        }
+    }
+
+    #[tokio::test]
+    async fn fleet_fans_out_and_marks_dead_peers() {
+        let dir = Dir::new("fanout");
+        let _b = serve_peer("b", &dir.sock("b"));
+        // A peer that accepts connections and never answers.
+        let hung = tokio::net::UnixListener::bind(dir.sock("hung")).unwrap();
+        // A peer whose allow list does not have this machine's owner.
+        let _strict = serve_peer("strict", &dir.sock("strict"));
+
+        let mut a = named_app(
+            "a",
+            &url("a"),
+            ["b", "dead", "hung", "strict"].map(peer).to_vec(),
+        );
+        a.peer_client = PeerClient::new()
+            .unwrap()
+            .with_timeout(Duration::from_millis(500))
+            .with_socket("b", &dir.sock("b"), LOGIN)
+            .with_socket("dead", &dir.sock("dead"), LOGIN)
+            .with_socket("hung", &dir.sock("hung"), LOGIN)
+            .with_socket("strict", &dir.sock("strict"), "intruder@example.com");
+        let a = Arc::new(a);
+
+        let started = Instant::now();
+        let (status, body) = send(local(a.clone()), get_local("/api/v1/fleet")).await;
+        // Peers are asked in parallel: the hung one's timeout bounds the whole answer.
+        assert!(
+            started.elapsed() < Duration::from_millis(1500),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(hung);
+        assert_eq!(status, StatusCode::OK);
+        let m = body["machines"].as_array().unwrap();
+        let names: Vec<_> = m.iter().map(|e| e["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["a", "b", "dead", "hung", "strict"]);
+
+        assert_eq!(m[0]["reachable"], true);
+        assert_eq!(m[1]["reachable"], true, "{}", m[1]);
+        assert_eq!(m[1]["machine"]["name"], "b");
+        assert_eq!(m[1]["machine"]["units"][0]["name"], "mercado-merge.service");
+        assert!(m[1]["latency_ms"].is_u64());
+
+        for (i, why) in [(2, "connect"), (3, "no answer within 500 ms"), (4, "403")] {
+            assert_eq!(m[i]["reachable"], false, "{}", m[i]);
+            assert!(m[i].get("machine").is_none());
+            let error = m[i]["error"].as_str().unwrap();
+            assert!(error.contains(why), "{}: {error}", m[i]["name"]);
+        }
+        assert!(
+            m[4]["error"]
+                .as_str()
+                .unwrap()
+                .contains("not an allowed Tailscale login"),
+            "the peer's reason is passed on"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stopped_peer_is_unreachable_on_the_next_poll() {
+        let dir = Dir::new("stopped");
+        let b = serve_peer("b", &dir.sock("b"));
+        let mut a = named_app("a", &url("a"), vec![peer("b")]);
+        a.peer_client = PeerClient::new()
+            .unwrap()
+            .with_socket("b", &dir.sock("b"), LOGIN);
+        let a = Arc::new(a);
+
+        let (_, body) = send(tailnet_a(a.clone()), get_a("/api/v1/fleet")).await;
+        assert_eq!(body["machines"][1]["reachable"], true);
+
+        b.abort();
+        let _ = b.await;
+        std::fs::remove_file(dir.sock("b")).unwrap();
+
+        let (status, body) = send(tailnet_a(a.clone()), get_a("/api/v1/fleet")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["machines"][0]["reachable"], true);
+        assert_eq!(body["machines"][1]["reachable"], false);
+        assert!(body["machines"][1]["error"].is_string());
+    }
+
+    #[tokio::test]
+    async fn a_peer_answering_as_another_machine_is_flagged() {
+        let dir = Dir::new("misnamed");
+        // crowpc's URL, but the agent there picked the section "b".
+        let _b = serve_peer("b", &dir.sock("b"));
+        let client = PeerClient::new()
+            .unwrap()
+            .with_socket("crowpc", &dir.sock("b"), LOGIN);
+        let entry = client
+            .fetch(&Peer {
+                name: "crowpc".into(),
+                url: url("b"),
+            })
+            .await;
+        assert!(!entry.reachable);
+        assert!(entry.error.unwrap().contains("answered as machine \"b\""));
+    }
+
+    fn tailnet_a(app: Arc<App<Fake>>) -> Router {
+        tailnet_router(app, TailnetGuard::from_url(&url("a"), vec![LOGIN.into()]))
+    }
+
+    fn get_a(path: &str) -> Request<Body> {
+        Request::get(path)
+            .header("host", "a.tail1.ts.net")
+            .header(guard::LOGIN_HEADER, LOGIN)
+            .body(Body::empty())
+            .unwrap()
+    }
 }
