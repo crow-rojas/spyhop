@@ -44,7 +44,13 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo build --workspace --release
-      - run: cargo run --release -p spyhop
+      - run: cargo run --release -p spyhop -- --version
+      - name: spyhop check on the worked example
+        shell: bash
+        run: |
+          for m in crowpc crowpc-dev mac; do
+            cargo run --release -q -p spyhop -- check --config examples/fleet.toml --machine "$m"
+          done
 
   plugin:
     runs-on: ubuntu-latest
