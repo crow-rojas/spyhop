@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Cristóbal Rojas
+
+//! Spyhop core: the `fleet.toml` config, API types and allowlists. No OS code lives here.

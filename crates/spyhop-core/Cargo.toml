@@ -1,0 +1,12 @@
+[package]
+name = "spyhop-core"
+description = "Spyhop config (fleet.toml), API types and allowlists; no OS code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

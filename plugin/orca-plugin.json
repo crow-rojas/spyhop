@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 2,
+  "execution": "declarative",
+  "id": "spyhop",
+  "name": "Spyhop",
+  "version": "0.0.0",
+  "description": "Watch over and arrange the machines your coding agents run on.",
+  "license": "MIT",
+  "repository": "https://github.com/crow-rojas/spyhop",
+  "engines": { "orca": ">=1.4.246" },
+  "contributes": {}
+}

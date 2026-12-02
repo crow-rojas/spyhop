@@ -1,0 +1,12 @@
+[package]
+name = "spyhop-macos"
+description = "Spyhop macOS backends (metrics only at first)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
