@@ -15,8 +15,10 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use spyhop_core::allowlist::{Allowlist, Manager, UnitRef, split_patterns};
-use spyhop_core::api::{BackendStatus, Container, LogLine, UnitState};
-use spyhop_core::backend::{Backend, LogsError, UnitsReport};
+use spyhop_core::api::{
+    BackendStatus, Container, LogLine, UnitAction, UnitActionResult, UnitState,
+};
+use spyhop_core::backend::{Backend, ControlError, LogsError, UnitsReport};
 use spyhop_core::config::{Docker as DockerConfig, Systemd as SystemdConfig};
 use tokio::sync::Mutex;
 
@@ -25,6 +27,9 @@ use crate::systemd::{RawUnit, Systemd};
 
 /// Unit state is read per request and cached this long (plan task 2).
 const CACHE: Duration = Duration::from_secs(2);
+
+/// How long a unit action waits for its job to finish before answering without a result.
+const JOB_WAIT: Duration = Duration::from_secs(5);
 
 /// systemd + journal backend for one Linux machine.
 pub struct LinuxBackend {
@@ -89,6 +94,19 @@ impl LinuxBackend {
             *conn = None;
             format!("{manager:?} manager: {e}").to_lowercase()
         })
+    }
+
+    /// A connection to `manager`, made if needed; the lock is held only while connecting.
+    async fn connection(&self, manager: Manager) -> Result<zbus::Connection, String> {
+        let slot = match manager {
+            Manager::System => &self.system,
+            Manager::User => &self.user_bus,
+        };
+        let mut conn = slot.lock().await;
+        if conn.is_none() {
+            *conn = Some(self.connect(manager).await?);
+        }
+        Ok(conn.as_ref().expect("connected above").connection())
     }
 
     async fn connect(&self, manager: Manager) -> Result<Systemd, String> {
@@ -205,5 +223,29 @@ impl Backend for LinuxBackend {
 
     async fn containers(&self) -> Option<Result<Vec<Container>, String>> {
         Some(self.docker.as_ref()?.containers().await)
+    }
+
+    async fn control(
+        &self,
+        unit: &UnitRef,
+        action: UnitAction,
+    ) -> Result<UnitActionResult, ControlError> {
+        if unit.manager == Manager::User {
+            self.account().map_err(ControlError::Unavailable)?;
+        }
+        let conn = self
+            .connection(unit.manager)
+            .await
+            .map_err(ControlError::Unavailable)?;
+        let outcome = systemd::control(&conn, &unit.name, action, JOB_WAIT).await;
+        // The next read shows the new state, not a cached one.
+        *self.cache.lock().await = None;
+        let (job, result) = outcome?;
+        Ok(UnitActionResult {
+            unit: unit.to_string(),
+            action,
+            job,
+            result,
+        })
     }
 }

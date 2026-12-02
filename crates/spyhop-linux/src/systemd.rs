@@ -12,7 +12,10 @@
 use std::os::fd::OwnedFd;
 use std::process::Stdio;
 
+use futures_util::StreamExt;
 use spyhop_core::allowlist::Manager;
+use spyhop_core::api::UnitAction;
+use spyhop_core::backend::ControlError;
 use zbus::connection::Builder;
 use zbus::proxy::CacheProperties;
 use zbus_systemd::systemd1::{ManagerProxy, ServiceProxy, TimerProxy, UnitProxy};
@@ -104,6 +107,11 @@ impl Systemd {
         })
     }
 
+    /// A handle to the bus connection, to make calls without holding the caller's lock.
+    pub fn connection(&self) -> zbus::Connection {
+        self.conn.clone()
+    }
+
     /// The manager's version; Beszel's "does systemd answer on this bus" probe.
     pub async fn version(&self) -> zbus::Result<String> {
         ManagerProxy::new(&self.conn).await?.version().await
@@ -167,6 +175,70 @@ impl Systemd {
     }
 }
 
+/// Queues `action` on `name` in `replace` mode (what `systemctl start|stop|restart` does) and
+/// waits up to `wait` for the job's `JobRemoved` signal. systemd sends that signal to the client
+/// that queued the job, so no `Subscribe` (and its stream of every unit change) is needed.
+/// Returns the job path and its result, `None` if it was still running.
+pub async fn control(
+    conn: &zbus::Connection,
+    name: &str,
+    action: UnitAction,
+    wait: std::time::Duration,
+) -> Result<(String, Option<String>), ControlError> {
+    let manager = ManagerProxy::new(conn).await.map_err(control_error)?;
+    // Listen before queuing, so a job that finishes at once is not missed.
+    let mut removed = manager.receive_job_removed().await.map_err(control_error)?;
+    let (name, mode) = (name.to_owned(), "replace".to_owned());
+    let job = match action {
+        UnitAction::Start => manager.start_unit(name, mode).await,
+        UnitAction::Stop => manager.stop_unit(name, mode).await,
+        UnitAction::Restart => manager.restart_unit(name, mode).await,
+    }
+    .map_err(control_error)?;
+    let result = tokio::time::timeout(wait, async {
+        while let Some(signal) = removed.next().await {
+            if let Ok(args) = signal.args()
+                && args.job == job
+            {
+                return Some(args.result);
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten();
+    Ok((job.to_string(), result))
+}
+
+/// A refusal for lack of privilege is `Denied`; anything else (no such unit, ...) `Failed`.
+fn control_error(e: zbus::Error) -> ControlError {
+    use zbus::fdo::Error as Fdo;
+    match &e {
+        // zbus turns the standard D-Bus errors into `fdo::Error` variants.
+        zbus::Error::FDO(fdo) => match fdo.as_ref() {
+            Fdo::AccessDenied(m) | Fdo::InteractiveAuthorizationRequired(m) => {
+                ControlError::Denied(m.clone())
+            }
+            other => ControlError::Failed(other.to_string()),
+        },
+        zbus::Error::MethodError(name, detail, _)
+            if matches!(
+                name.as_str(),
+                "org.freedesktop.DBus.Error.AccessDenied"
+                    | "org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"
+            ) =>
+        {
+            ControlError::Denied(detail.clone().unwrap_or_else(|| name.to_string()))
+        }
+        zbus::Error::MethodError(name, detail, _) => ControlError::Failed(match detail {
+            Some(d) => format!("{name}: {d}"),
+            None => name.to_string(),
+        }),
+        _ => ControlError::Failed(e.to_string()),
+    }
+}
+
 /// Timers with only monotonic triggers (`OnUnitActiveSec=`, ...) report their next elapse on
 /// `CLOCK_MONOTONIC`; shifted to wall-clock time the way `systemctl list-timers` shows it.
 fn monotonic_to_realtime(mono_usec: u64) -> Option<u64> {
@@ -182,4 +254,26 @@ fn monotonic_to_realtime(mono_usec: u64) -> Option<u64> {
 /// systemd reports "never" as 0 and "infinity" as `u64::MAX`.
 fn nonzero(usec: u64) -> Option<u64> {
     (usec != 0 && usec != u64::MAX).then_some(usec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polkit_refusals_are_denied() {
+        let polkit = zbus::Error::FDO(Box::new(
+            zbus::fdo::Error::InteractiveAuthorizationRequired(
+                "Interactive authentication required.".into(),
+            ),
+        ));
+        assert_eq!(
+            control_error(polkit),
+            ControlError::Denied("Interactive authentication required.".into())
+        );
+        let denied = zbus::Error::FDO(Box::new(zbus::fdo::Error::AccessDenied("no".into())));
+        assert!(matches!(control_error(denied), ControlError::Denied(_)));
+        let other = zbus::Error::FDO(Box::new(zbus::fdo::Error::Failed("boom".into())));
+        assert!(matches!(control_error(other), ControlError::Failed(_)));
+    }
 }

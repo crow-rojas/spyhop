@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use spyhop_core::allowlist::UnitRef;
-use spyhop_core::api::{BackendStatus, Container, LogLine};
-use spyhop_core::backend::{Backend, LogsError, UnitsReport};
+use spyhop_core::api::{BackendStatus, Container, LogLine, UnitAction, UnitActionResult};
+use spyhop_core::backend::{Backend, ControlError, LogsError, UnitsReport};
 
 pub struct MetricsOnly;
 
@@ -29,5 +29,15 @@ impl Backend for MetricsOnly {
 
     async fn containers(&self) -> Option<Result<Vec<Container>, String>> {
         None
+    }
+
+    async fn control(
+        &self,
+        _unit: &UnitRef,
+        _action: UnitAction,
+    ) -> Result<UnitActionResult, ControlError> {
+        Err(ControlError::Unavailable(
+            "this agent has no unit backend on this OS".into(),
+        ))
     }
 }

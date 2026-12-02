@@ -1572,6 +1572,7 @@ name = "spyhop-linux"
 version = "0.0.0"
 dependencies = [
  "bollard",
+ "futures-util",
  "rustix",
  "serde_json",
  "spyhop-core",

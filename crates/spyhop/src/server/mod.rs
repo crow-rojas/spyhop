@@ -8,7 +8,8 @@
 //! - Tailnet: what `tailscale serve` proxies to (a root-only Unix socket on Linux); `Host` must be
 //!   this machine's serve host name and `Tailscale-User-Login` must be in `[auth].allow`.
 //!
-//! Both serve the same read routes; mutation routes (plan task 5) go on the tailnet router only.
+//! Both serve the same read routes; mutation routes (`POST /api/v1/units/{unit}/{action}`) are on
+//! the tailnet router only, so the loopback listener cannot change anything.
 //! `GET /api/v1/fleet` fans out to the peers' tailnet URLs on either listener (spec §5).
 
 mod guard;
@@ -16,14 +17,15 @@ mod guard;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router, middleware};
 use serde::Deserialize;
 use spyhop_core::allowlist::{Allowlist, UnitRef};
-use spyhop_core::api::{ApiError, Fleet, FleetEntry, Health, Logs, MachineState};
-use spyhop_core::backend::{Backend, LogsError};
+use spyhop_core::api::{ApiError, Fleet, FleetEntry, Health, Logs, MachineState, UnitAction};
+use spyhop_core::backend::{Backend, ControlError, LogsError};
 use spyhop_core::config::Os;
 
 #[cfg(all(test, unix))]
@@ -76,6 +78,7 @@ pub fn local_router<B: Backend>(app: Arc<App<B>>, guard: LocalGuard) -> Router {
 /// The tailnet listener's router.
 pub fn tailnet_router<B: Backend>(app: Arc<App<B>>, guard: TailnetGuard) -> Router {
     read_routes::<B>()
+        .route("/api/v1/units/{unit}/{action}", post(control::<B>))
         .layer(middleware::from_fn_with_state(
             Arc::new(guard),
             guard::tailnet,
@@ -180,6 +183,47 @@ async fn logs<B: Backend>(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "reading the journal failed",
             )
+        }
+    }
+}
+
+/// `POST /api/v1/units/{unit}/{start,stop,restart}` (spec §5): units outside `watch` are 404
+/// like everywhere else, watched units outside `control` 403; every call that passes the
+/// allowlist is logged with the caller's Tailscale login.
+async fn control<B: Backend>(
+    State(app): State<Arc<App<B>>>,
+    Path((unit, action)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(unit_ref) = UnitRef::parse(&unit).filter(|u| app.allow.is_watched(u)) else {
+        return error(StatusCode::NOT_FOUND, "no such unit");
+    };
+    let Some(action) = UnitAction::parse(&action) else {
+        return error(StatusCode::NOT_FOUND, "no such route");
+    };
+    // The tailnet guard already required an allowed login.
+    let login = headers
+        .get(guard::LOGIN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("?");
+    if !app.allow.is_controlled(&unit_ref) {
+        tracing::warn!(%login, unit = %unit_ref, action = action.as_str(), "refused: not in control");
+        return error(StatusCode::FORBIDDEN, "unit is not in control");
+    }
+    tracing::info!(%login, unit = %unit_ref, action = action.as_str(), "unit action");
+    match app.backend.control(&unit_ref, action).await {
+        Ok(result) => {
+            tracing::info!(%login, unit = %unit_ref, action = action.as_str(), job = result.job, result = ?result.result, "unit action queued");
+            Json(result).into_response()
+        }
+        Err(ControlError::Unavailable(e)) => error(StatusCode::SERVICE_UNAVAILABLE, e),
+        Err(ControlError::Denied(e)) => {
+            tracing::warn!(%login, unit = %unit_ref, action = action.as_str(), "systemd refused: {e}");
+            error(StatusCode::FORBIDDEN, format!("systemd refused: {e}"))
+        }
+        Err(ControlError::Failed(e)) => {
+            tracing::warn!(%login, unit = %unit_ref, action = action.as_str(), "failed: {e}");
+            error(StatusCode::BAD_GATEWAY, e)
         }
     }
 }

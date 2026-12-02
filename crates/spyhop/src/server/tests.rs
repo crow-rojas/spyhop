@@ -11,8 +11,10 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use spyhop_core::allowlist::{Allowlist, Manager, UnitRef};
-use spyhop_core::api::{BackendStatus, Container, LogLine, UnitState};
-use spyhop_core::backend::{Backend, LogsError, UnitsReport};
+use spyhop_core::api::{
+    BackendStatus, Container, LogLine, UnitAction, UnitActionResult, UnitState,
+};
+use spyhop_core::backend::{Backend, ControlError, LogsError, UnitsReport};
 use tower::ServiceExt;
 
 use super::*;
@@ -21,6 +23,8 @@ use super::*;
 struct Fake {
     /// Units the backend was asked logs for.
     asked: Mutex<Vec<String>>,
+    /// Actions the backend was asked to run.
+    acted: Mutex<Vec<String>>,
 }
 
 impl Backend for Fake {
@@ -60,6 +64,25 @@ impl Backend for Fake {
     }
     async fn containers(&self) -> Option<Result<Vec<Container>, String>> {
         Some(Err("docker: cannot connect".into()))
+    }
+    async fn control(
+        &self,
+        unit: &UnitRef,
+        action: UnitAction,
+    ) -> Result<UnitActionResult, ControlError> {
+        self.acted
+            .lock()
+            .unwrap()
+            .push(format!("{} {unit}", action.as_str()));
+        if unit.name == "mercado-denied.service" {
+            return Err(ControlError::Denied("Access denied".into()));
+        }
+        Ok(UnitActionResult {
+            unit: unit.to_string(),
+            action,
+            job: "/org/freedesktop/systemd1/job/42".into(),
+            result: Some("done".into()),
+        })
     }
 }
 
@@ -171,8 +194,10 @@ async fn local_refuses_foreign_host_and_origin() {
 #[tokio::test]
 async fn local_has_no_mutation_route() {
     for path in [
+        "/api/v1/units/mercado-merge.service/start",
         "/api/v1/units/mercado-merge.service/restart",
         "/api/v1/units/mercado-merge.service/stop",
+        "/api/v1/units/user:ci-node.service/restart",
     ] {
         let req = Request::post(path)
             .header("host", format!("127.0.0.1:{PORT}"))
@@ -262,6 +287,140 @@ async fn logs_only_for_watched_units() {
             "user:ci-node.service 2000"
         ]
     );
+}
+
+fn post_tailnet(path: &str) -> axum::http::request::Builder {
+    Request::post(path)
+        .header("host", HOST)
+        .header(guard::LOGIN_HEADER, LOGIN)
+}
+
+#[tokio::test]
+async fn control_needs_control_and_watch() {
+    let app = app();
+    for action in ["start", "stop", "restart"] {
+        let path = format!("/api/v1/units/mercado-merge.service/{action}");
+        let (status, body) = send(
+            tailnet(app.clone()),
+            post_tailnet(&path).body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{action}");
+        assert_eq!(body["action"], action);
+        assert_eq!(body["unit"], "mercado-merge.service");
+        assert_eq!(body["result"], "done");
+    }
+    for (path, want) in [
+        // Watched, not in control.
+        (
+            "/api/v1/units/user:ci-node.service/restart",
+            StatusCode::FORBIDDEN,
+        ),
+        // Not watched: invisible, as for logs.
+        ("/api/v1/units/sshd.service/restart", StatusCode::NOT_FOUND),
+        (
+            "/api/v1/units/ci-node.service/restart",
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/api/v1/units/mercado-*.service/restart",
+            StatusCode::NOT_FOUND,
+        ),
+        ("/api/v1/units/--all/restart", StatusCode::NOT_FOUND),
+        // Not an action.
+        (
+            "/api/v1/units/mercado-merge.service/reload",
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/api/v1/units/mercado-merge.service/kill",
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let (status, _) = send(
+            tailnet(app.clone()),
+            post_tailnet(path).body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(status, want, "{path}");
+    }
+    assert_eq!(
+        *app.backend.acted.lock().unwrap(),
+        [
+            "start mercado-merge.service",
+            "stop mercado-merge.service",
+            "restart mercado-merge.service"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn control_needs_login_and_same_origin() {
+    let app = app();
+    let path = "/api/v1/units/mercado-merge.service/restart";
+    let no_login = Request::post(path)
+        .header("host", HOST)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        send(tailnet(app.clone()), no_login).await.0,
+        StatusCode::FORBIDDEN
+    );
+    for (name, value) in [
+        ("origin", "https://evil.example"),
+        ("origin", "http://crowpc-dev.tail1.ts.net"),
+        ("origin", "null"),
+        ("sec-fetch-site", "cross-site"),
+        ("sec-fetch-site", "same-site"),
+    ] {
+        let req = post_tailnet(path)
+            .header(name, value)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            send(tailnet(app.clone()), req).await.0,
+            StatusCode::FORBIDDEN,
+            "{name}: {value}"
+        );
+    }
+    assert!(app.backend.acted.lock().unwrap().is_empty());
+    // This machine's own page may.
+    let req = post_tailnet(path)
+        .header("origin", format!("https://{HOST}"))
+        .header("sec-fetch-site", "same-origin")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(tailnet(app.clone()), req).await.0, StatusCode::OK);
+    // Reads stay open to any origin the guard lets through.
+    let req = Request::get("/api/v1/health")
+        .header("host", HOST)
+        .header(guard::LOGIN_HEADER, LOGIN)
+        .header("sec-fetch-site", "cross-site")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(tailnet(app.clone()), req).await.0, StatusCode::OK);
+    // GET on a control route is not an action.
+    let req = Request::get(path)
+        .header("host", HOST)
+        .header(guard::LOGIN_HEADER, LOGIN)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        send(tailnet(app), req).await.0,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+}
+
+#[tokio::test]
+async fn control_refused_by_systemd_is_403() {
+    let mut a = named_app("crowpc-dev", &format!("https://{HOST}"), vec![]);
+    a.allow.watch.push("mercado-denied.service".into());
+    let req = post_tailnet("/api/v1/units/mercado-denied.service/stop")
+        .body(Body::empty())
+        .unwrap();
+    let (status, body) = send(tailnet(Arc::new(a)), req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"], "systemd refused: Access denied");
 }
 
 #[cfg(unix)]

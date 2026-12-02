@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 
 use crate::allowlist::UnitRef;
-use crate::api::{BackendStatus, Container, LogLine, UnitState};
+use crate::api::{BackendStatus, Container, LogLine, UnitAction, UnitActionResult, UnitState};
 
 /// Units read in one pass, with what went wrong on the way.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -23,6 +23,17 @@ pub enum LogsError {
     /// The backend cannot serve logs for this unit (e.g. `user:` units without `systemd.user`).
     Unavailable(String),
     /// Reading failed.
+    Failed(String),
+}
+
+/// Why a unit action failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControlError {
+    /// This backend cannot act on the unit (no systemd, no `systemd.user`).
+    Unavailable(String),
+    /// systemd refused: the agent lacks the privilege (not root, polkit said no).
+    Denied(String),
+    /// The call failed (no such unit, bus error, ...).
     Failed(String),
 }
 
@@ -43,4 +54,12 @@ pub trait Backend: Send + Sync + 'static {
     /// Docker containers: `None` when Docker is not configured, `Some(Err)` when the daemon did
     /// not answer.
     fn containers(&self) -> impl Future<Output = Option<Result<Vec<Container>, String>>> + Send;
+
+    /// Queues `action` on a unit the server already checked against `control` and `watch`,
+    /// and waits a few seconds for the job to finish.
+    fn control(
+        &self,
+        unit: &UnitRef,
+        action: UnitAction,
+    ) -> impl Future<Output = Result<UnitActionResult, ControlError>> + Send;
 }

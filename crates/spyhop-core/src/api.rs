@@ -210,6 +210,48 @@ pub struct Logs {
     pub lines: Vec<LogLine>,
 }
 
+/// What `POST /api/v1/units/{unit}/{action}` does (spec §5). Each queues a systemd job in
+/// `replace` mode, as `systemctl start|stop|restart` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UnitAction {
+    Start,
+    Stop,
+    Restart,
+}
+
+impl UnitAction {
+    pub fn parse(s: &str) -> Option<UnitAction> {
+        match s {
+            "start" => Some(UnitAction::Start),
+            "stop" => Some(UnitAction::Stop),
+            "restart" => Some(UnitAction::Restart),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UnitAction::Start => "start",
+            UnitAction::Stop => "stop",
+            UnitAction::Restart => "restart",
+        }
+    }
+}
+
+/// Answer of a unit action: the job systemd queued and, if it finished within a few seconds,
+/// how (`done`, `failed`, `canceled`, `timeout`, `dependency`, `skipped`, `invalid`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitActionResult {
+    pub unit: String,
+    pub action: UnitAction,
+    /// systemd's job object path.
+    pub job: String,
+    /// `None` while the job is still running (a long `oneshot` start, for instance).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+}
+
 /// Error body of every non-2xx answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApiError {

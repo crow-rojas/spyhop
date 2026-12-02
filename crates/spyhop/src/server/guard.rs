@@ -62,6 +62,23 @@ impl TailnetGuard {
         }
     }
 
+    /// No `Origin`, or this machine's own HTTPS origin; and no `Sec-Fetch-Site` saying the
+    /// request comes from another site.
+    fn same_origin(&self, headers: &HeaderMap) -> bool {
+        let origin_ok = header_str(headers, header::ORIGIN).is_none_or(|o| {
+            let o = o.strip_suffix(":443").unwrap_or(o);
+            o.strip_prefix("https://")
+                .is_some_and(|h| h.eq_ignore_ascii_case(&self.host))
+        });
+        let site_ok =
+            header_str(headers, "sec-fetch-site").is_none_or(|s| s == "same-origin" || s == "none");
+        origin_ok
+            && site_ok
+            && headers
+                .get(header::ORIGIN)
+                .is_none_or(|v| v.to_str().is_ok())
+    }
+
     fn host_ok(&self, host: &str) -> bool {
         // Port-less, or the HTTPS default port serve uses.
         let host = host.strip_suffix(":443").unwrap_or(host);
@@ -111,10 +128,19 @@ pub async fn tailnet(State(guard): State<Arc<TailnetGuard>>, req: Request, next:
             "wrong Host for this listener",
         );
     }
-    match header_str(headers, LOGIN_HEADER) {
-        Some(login) if guard.allow.iter().any(|a| a == login) => next.run(req).await,
-        _ => error(StatusCode::FORBIDDEN, "not an allowed Tailscale login"),
+    if !header_str(headers, LOGIN_HEADER).is_some_and(|l| guard.allow.iter().any(|a| a == l)) {
+        return error(StatusCode::FORBIDDEN, "not an allowed Tailscale login");
     }
+    // A web page on any site, opened in a browser on an allowed device, could send a simple
+    // POST here and arrive with the owner's identity. Changes must come from no page at all (the
+    // plugin worker, curl) or from this machine's own origin (the phone page, plan task 11).
+    if !req.method().is_safe() && !guard.same_origin(headers) {
+        return error(
+            StatusCode::FORBIDDEN,
+            "cross-origin requests may not change anything",
+        );
+    }
+    next.run(req).await
 }
 
 #[cfg(test)]
