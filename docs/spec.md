@@ -303,7 +303,7 @@ Versioned under `/api/v1`, JSON, served on two listeners (§10):
 | --- | --- | --- |
 | `GET /api/v1/health` | both | liveness, version, backends and their state (`ok`, `degraded`, `off`) |
 | `GET /api/v1/machine` | both | this machine: metrics, units/tasks, containers, game mode, window state |
-| `GET /api/v1/fleet` | both | this machine plus every peer's `/machine`, fetched in parallel, 2 s timeout, unreachable marked |
+| `GET /api/v1/fleet` | both | this machine (always first) plus every peer's `/machine`, fetched in parallel, 2 s timeout, unreachable marked |
 | `GET /api/v1/units/{unit}/logs?lines=200&since=` | both | journal lines (Linux) or the task's log file (Windows), watched units only, capped at 2000 lines |
 | `POST /api/v1/units/{unit}/{start,stop,restart}` | tailnet | `control` units only |
 | `POST /api/v1/tasks/{task}/{run,end}` | tailnet | Windows tasks in `control` |
@@ -503,7 +503,8 @@ it is done:
   `orca plugin validate` on 1.4.282 (verified 2026-12-02). `id` avoids the reserved
   `constructor`/`prototype` and the official-catalog-only `orca-` prefix.
 - `publisher` left out: Orca derives it from the repository owner (`crow-rojas.spyhop`); needs
-  `engines.orca >= 1.4.246` (plugin-manifest.md). `mcpServers` needs 1.4.276; the local Orca is
+  `engines.orca >= 1.4.246` (plugin-manifest.md); the panel's `Tabs`, `Table`, `CodeView` and
+  `Callout` are components catalog 2, since 1.4.247. `mcpServers` needs 1.4.276; the local Orca is
   1.4.282.
 - The status bar item runs `spyhop.refresh`, not the game-mode toggle: a stray click on a traffic
   light should not pause the fleet. Opening the panel is not a built-in command `action`.
@@ -569,10 +570,10 @@ Release with archives plus shell and PowerShell installers
 does not install services: the systemd unit, the Windows logon task and the macOS LaunchAgent ship
 as files plus `spyhop install-service` (prints or writes them; never runs elevated by itself).
 CI: GitHub Actions on Linux, Windows and macOS runners (`fmt`, `clippy -D warnings`, `test`),
-native builds, and on Linux the plugin checks with the headless Orca CLI from the
-`orca-server-linux-x64.tar.gz` release asset (`bin/orca-ide plugin validate plugin`,
-`plugin test plugin`). Verified 2026-12-02 that this CLI validates a plugin offline with plain
-Node; `plugin test` says it "does not reach the Orca app"; `plugin check` headless is **UNVERIFIED**.
+native builds, and on Linux the plugin checks (`plugin validate`, `plugin test`, `plugin check`)
+with the Orca CLI from the desktop `orca-ide_<v>_amd64.deb`, unpacked with `dpkg-deb -x` and run
+headless (Electron in Node mode). The headless `orca-server-linux-x64.tar.gz` validates but lacks
+the plugin test runtime and typings (verified 2026-12-02, plan task 3).
 
 ## 14. Research notes and credits
 

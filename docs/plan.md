@@ -38,7 +38,8 @@ Linux never builds windows-rs.
   plugins must not set `pluginApi`), so a Linux CI job can run `bin/orca-ide plugin validate plugin`
   from the pinned `orca-server-linux-x64.tar.gz` (v1.4.282, SHA-256 pinned in the workflow) from day
   one. Verified 2026-12-02: that CLI validates with its bundled Node in an empty environment.
-  `plugin test` exits 1 when a folder has no `*.test.ts(x)`, so it joins CI in task 3.
+  `plugin test` exits 1 when a folder has no `*.test.ts(x)`, so it joins CI in task 3 (which also
+  moves the job to the desktop `.deb`'s CLI, see there).
 - Exit: CI green on all three OSes with an empty workspace.
 - Test: the workflow itself.
 
@@ -103,14 +104,16 @@ The highest-value, lowest-risk path end to end: one machine, read-only.
   orca-server 1.4.287 install writes the template but fails on the typings step (`ENOENT ...
   resources/plugins/declarative/orca.d.ts`); run it from the desktop Orca or add the typings with
   `orca plugin types`. It replaces task 0's placeholder manifest.
-- `plugin/orca-plugin.json`: `execution: "trusted-worker"`, `engines.orca: ">=1.4.246"` (TS
-  entries, settings, `plugin.request`), `pluginApi: 1`, `main: worker/main.ts`, one components
+- `plugin/orca-plugin.json`: `execution: "trusted-worker"`, `engines.orca: ">=1.4.247"` (TS
+  entries, settings and `plugin.request` need 1.4.246; `Tabs`, `Table`, `CodeView`, `Callout` are
+  components catalog 2, since 1.4.247), `pluginApi: 1`, `main: worker/main.ts`, one components
   panel, settings (`seedUrl`, `pollSeconds`), capability `settings:own` only. Each later task adds
   the access it uses and raises `engines.orca` to the newest `Since` (spec §12); nothing is
   released before task 12, so this costs no user a second approval.
 - Worker: fetch `GET /api/v1/fleet` from `seedUrl` (task 2 serves only itself; the fleet fan-out
   lands in task 4, so here the worker accepts a one-machine answer), answer the panel's
-  `fleet.get`, `unit.logs` requests, post `fleet.changed`. It keeps nothing it cannot rebuild
+  `fleet.get`, `fleet.refresh`, `unit.logs` requests, post `fleet.changed`. Logs of the answering
+  machine (first in `/fleet`) go to `seedUrl`, peers' to their own `url`. It keeps nothing it cannot rebuild
   from one poll (workers may be stopped at any time).
 - Panel (`src/panel.tsx`, `ui: "components"`): Tabs per machine, a `Table` of units (state badge,
   last run, next run), a `CodeView` with the selected unit's last 200 log lines, an empty state
@@ -119,9 +122,17 @@ The highest-value, lowest-risk path end to end: one machine, read-only.
   `orca plugin shot` shows the crowpc-dev units; `orca plugin test plugin` passes.
 - Test: `orca/testing` `mountWorker` with a stubbed `fetch`, a `.check.ts` scenario for the panel
   (empty, one machine, a failed unit).
-- CI: the Linux plugin job from task 0 (`bin/orca-ide plugin validate plugin`) adds
-  `bin/orca-ide plugin test plugin` (validate verified offline 2026-12-02; `plugin check` on a
-  runner is **UNVERIFIED**, add it if it runs headless).
+- CI: the Linux plugin job runs `plugin validate`, `plugin test` and `plugin check`. Found
+  2026-12-02: the headless `orca-server-linux-x64.tar.gz` has no plugin test runtime
+  (`plugin test` fails with `ERR_MODULE_NOT_FOUND .../resources/plugins/declarative/orca-test-register.mjs`)
+  nor the typings, so the job unpacks the desktop `orca-ide_<v>_amd64.deb` with `dpkg-deb -x`
+  (nothing installed) and runs `opt/Orca/resources/bin/orca-ide`, Electron in Node mode, which
+  runs all three headless (verified on crowpc-dev with an empty environment).
+- Built 2026-12-02: validate, test (10 tests) and check (3 scenarios) pass headless; tsc is clean
+  against `orca plugin types`; `src/live.test.tsx` (runs with `SPYHOP_LIVE_URL`) passed against
+  the task 2 agent run by hand on crowpc-dev: 22 units, logs of `user:ci-node.service` through the
+  worker into the panel. `dev watch` and `shot` need the desktop app: they run on the Mac once the
+  agent is published (steps in `plugin/README.md`).
 
 The first slice ends here: one Linux machine, its units and logs, in an Orca panel.
 

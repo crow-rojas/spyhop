@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Cristóbal Rojas
+
+// The Spyhop worker. It runs on the desktop machine (Orca always starts workers there) and polls
+// the agent at the `seedUrl` setting over the tailnet: panels cannot reach the network (spec D2).
+// It keeps nothing it cannot rebuild from one poll, because Orca may stop a worker at any time.
+import type { OrcaWorkerApi } from 'orca/worker'
+import '../src/protocol'
+
+const FETCH_TIMEOUT_MS = 5000
+const DEFAULT_POLL_SECONDS = 15
+const MIN_POLL_SECONDS = 5
+const DEFAULT_LOG_LINES = 200
+const MAX_LOG_LINES = 2000
+
+let timer: ReturnType<typeof setInterval> | undefined
+
+/** `https://host/` -> `https://host`; null unless it is an http(s) URL. */
+export function normalizeUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.trim() === '') return null
+  try {
+    const url = new URL(value.trim())
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    return url.origin
+  } catch {
+    return null
+  }
+}
+
+function pollSeconds(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(MIN_POLL_SECONDS, value)
+    : DEFAULT_POLL_SECONDS
+}
+
+async function getJson(url: string): Promise<unknown> {
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    headers: { accept: 'application/json' }
+  })
+  if (!response.ok) {
+    let detail = ''
+    try {
+      const body = (await response.json()) as { error?: unknown }
+      if (typeof body.error === 'string') detail = `: ${body.error}`
+    } catch {
+      // not JSON
+    }
+    throw new Error(`HTTP ${response.status}${detail}`)
+  }
+  return response.json()
+}
+
+function describe(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError') return `no answer in ${FETCH_TIMEOUT_MS / 1000} s`
+    const cause = (error as Error & { cause?: unknown }).cause
+    return cause instanceof Error ? `${error.message} (${cause.message})` : error.message
+  }
+  return String(error)
+}
+
+export default function activate(orca: OrcaWorkerApi): void {
+  let view: SpyhopFleetView = { seedUrl: null, fetchedAt: null, error: null, machines: [] }
+  let inflight: Promise<SpyhopFleetView> | null = null
+  let interval = DEFAULT_POLL_SECONDS
+
+  async function poll(): Promise<SpyhopFleetView> {
+    const seedUrl = normalizeUrl(await orca.settings.get('seedUrl'))
+    if (seedUrl === null) {
+      view = { seedUrl: null, fetchedAt: null, error: null, machines: [] }
+    } else {
+      try {
+        const fleet = (await getJson(`${seedUrl}/api/v1/fleet`)) as { machines?: unknown }
+        if (!Array.isArray(fleet.machines)) throw new Error('the agent answered without machines')
+        view = { seedUrl, fetchedAt: Date.now(), error: null, machines: fleet.machines as SpyhopFleetEntry[] }
+      } catch (error) {
+        // Keep the last machines so the panel does not blank on one missed poll.
+        const machines = view.seedUrl === seedUrl ? view.machines : []
+        view = { seedUrl, fetchedAt: Date.now(), error: describe(error), machines }
+      }
+    }
+    orca.panels.post('fleet.changed', view)
+    return view
+  }
+
+  /** One poll at a time; callers arriving meanwhile share it. */
+  function pollOnce(): Promise<SpyhopFleetView> {
+    inflight ??= poll().finally(() => {
+      inflight = null
+    })
+    return inflight
+  }
+
+  async function schedule(): Promise<void> {
+    interval = pollSeconds(await orca.settings.get('pollSeconds'))
+    if (timer !== undefined) clearInterval(timer)
+    timer = setInterval(() => void pollOnce(), interval * 1000)
+    // Node timers have unref(); do not keep the worker process alive for the poll alone.
+    ;(timer as { unref?: () => void }).unref?.()
+  }
+
+  orca.panels.handle('fleet.get', async () => {
+    const stale = view.fetchedAt === null || Date.now() - view.fetchedAt > interval * 1000
+    return stale || view.seedUrl === null ? pollOnce() : view
+  })
+
+  orca.panels.handle('fleet.refresh', () => pollOnce())
+
+  orca.panels.handle('unit.logs', async ({ machine, unit, lines }) => {
+    const index = view.machines.findIndex((m) => m.name === machine)
+    if (index < 0 || view.seedUrl === null) {
+      throw Object.assign(new Error(`unknown machine ${machine}`), { code: 'invalid_params' })
+    }
+    // The answering agent lists itself first; reach it through the seed URL the person set (it
+    // may be a loopback or a different name than its own `url`). Peers by their own `url`.
+    const base = index === 0 ? view.seedUrl : normalizeUrl(view.machines[index].url)
+    if (base === null) {
+      throw Object.assign(new Error(`machine ${machine} has no usable url`), { code: 'invalid_params' })
+    }
+    const count = Math.min(MAX_LOG_LINES, Math.max(1, Math.floor(lines ?? DEFAULT_LOG_LINES)))
+    try {
+      return (await getJson(
+        `${base}/api/v1/units/${encodeURIComponent(unit)}/logs?lines=${count}`
+      )) as { unit: string; lines: SpyhopLogLine[] }
+    } catch (error) {
+      throw Object.assign(new Error(describe(error)), { code: 'unavailable' })
+    }
+  })
+
+  orca.settings.onDidChange(() => {
+    void schedule().then(() => pollOnce())
+  })
+
+  void schedule()
+}
+
+export function deactivate(): void {
+  if (timer !== undefined) clearInterval(timer)
+  timer = undefined
+}

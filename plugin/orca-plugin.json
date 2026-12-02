@@ -1,12 +1,28 @@
 {
   "manifestVersion": 2,
-  "execution": "declarative",
+  "execution": "trusted-worker",
   "id": "spyhop",
   "name": "Spyhop",
-  "version": "0.0.0",
-  "description": "Watch over and arrange the machines your coding agents run on.",
+  "version": "0.1.0",
+  "description": "Watch over the machines your coding agents run on: systemd units, timers and their logs.",
   "license": "MIT",
   "repository": "https://github.com/crow-rojas/spyhop",
-  "engines": { "orca": ">=1.4.246" },
-  "contributes": {}
+  "engines": { "orca": ">=1.4.247" },
+  "pluginApi": 1,
+  "main": "worker/main.ts",
+  "contributes": {
+    "panels": [
+      { "id": "fleet", "title": "Spyhop", "icon": "activity", "entry": "src/panel.tsx", "ui": "components" }
+    ],
+    "settings": [
+      {
+        "key": "seedUrl",
+        "title": "Agent URL",
+        "type": "string",
+        "placeholder": "https://machine.tailnet.ts.net"
+      },
+      { "key": "pollSeconds", "title": "Poll interval (s)", "type": "integer", "default": 15, "minimum": 5 }
+    ]
+  },
+  "capabilities": [{ "kind": "settings:own" }]
 }

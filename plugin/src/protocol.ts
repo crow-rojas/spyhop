@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Cristóbal Rojas
+
+// The panel <-> worker contract, read by src/panel.tsx and worker/main.ts. The agent's JSON
+// shapes mirror crates/spyhop-core/src/api.rs.
+export {}
+
+declare global {
+  /** One systemd unit, as the agent reports it. */
+  type SpyhopUnit = {
+    name: string
+    manager: 'system' | 'user'
+    description: string
+    load_state: string
+    active_state: string
+    sub_state: string
+    result?: string
+    exec_main_status?: number
+    active_enter_usec?: number
+    next_elapse_usec?: number
+    last_trigger_usec?: number
+    controllable: boolean
+    failed: boolean
+  }
+  type SpyhopMachine = {
+    name: string
+    os: 'linux' | 'windows' | 'macos'
+    version: string
+    units: SpyhopUnit[]
+    errors?: string[]
+  }
+  type SpyhopFleetEntry = {
+    name: string
+    url: string
+    reachable: boolean
+    machine?: SpyhopMachine
+    error?: string
+  }
+  type SpyhopLogLine = {
+    time_usec: number
+    priority?: number
+    identifier?: string
+    pid?: number
+    message: string
+    cursor: string
+  }
+  /** What the panel draws: the last poll, rebuilt from scratch by every poll. */
+  type SpyhopFleetView = {
+    /** The `seedUrl` setting; null when unset. */
+    seedUrl: string | null
+    /** When the last poll finished (ms since the epoch); null before the first. */
+    fetchedAt: number | null
+    /** Why the last poll failed; null when it worked. */
+    error: string | null
+    machines: SpyhopFleetEntry[]
+  }
+}
+
+declare module 'orca' {
+  interface PluginRequests {
+    /** The last poll; polls first when there is none or it is older than the poll interval. */
+    'fleet.get': { output: SpyhopFleetView }
+    /** Polls now. */
+    'fleet.refresh': { output: SpyhopFleetView }
+    /** The last `lines` journal lines of a watched unit of one machine. */
+    'unit.logs': {
+      input: { machine: string; unit: string; lines?: number }
+      output: { unit: string; lines: SpyhopLogLine[] }
+    }
+  }
+  interface PluginPanelEvents {
+    /** Posted to every open panel after each poll. */
+    'fleet.changed': SpyhopFleetView
+  }
+}
