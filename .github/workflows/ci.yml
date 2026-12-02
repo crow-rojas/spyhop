@@ -15,10 +15,12 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
-  # Headless Orca CLI for the plugin checks (spec §13). Bump both together; the hash is the
-  # release's own orca-server-sha256sums.txt entry, pinned here so a replaced asset fails CI.
-  ORCA_VERSION: v1.4.282
-  ORCA_SHA256: 0ae09e757e5d3c86c4e7b960364521a6688db84d73bdebcec195dc658af81230
+  # Orca CLI for the plugin checks (spec §13), from the Linux desktop .deb: the headless
+  # orca-server tarball lacks the plugin test runtime. Unpacked, never installed; its CLI runs
+  # headless. Bump both together; the hash was computed on download (the release publishes
+  # none for the .deb), so a replaced asset fails CI.
+  ORCA_VERSION: 1.4.282
+  ORCA_DEB_SHA256: 3248b235188633658628066ca7cbc588dd87d04175707f485e4481cacb7d7773
 
 jobs:
   fmt:
@@ -58,13 +60,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download the headless Orca CLI
+      - name: Download the Orca CLI
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$ORCA_VERSION" -R stablyai/orca -p orca-server-linux-x64.tar.gz -D "$RUNNER_TEMP"
-          echo "$ORCA_SHA256  $RUNNER_TEMP/orca-server-linux-x64.tar.gz" | sha256sum -c -
-          mkdir "$RUNNER_TEMP/orca"
-          tar -xzf "$RUNNER_TEMP/orca-server-linux-x64.tar.gz" -C "$RUNNER_TEMP/orca" --strip-components=1
+          deb="orca-ide_${ORCA_VERSION}_amd64.deb"
+          gh release download "v$ORCA_VERSION" -R stablyai/orca -p "$deb" -D "$RUNNER_TEMP"
+          echo "$ORCA_DEB_SHA256  $RUNNER_TEMP/$deb" | sha256sum -c -
+          dpkg-deb -x "$RUNNER_TEMP/$deb" "$RUNNER_TEMP/orca"
+          echo "ORCA=$RUNNER_TEMP/orca/opt/Orca/resources/bin/orca-ide" >> "$GITHUB_ENV"
       - name: Validate the plugin
-        run: '"$RUNNER_TEMP/orca/bin/orca-ide" plugin validate plugin'
+        run: '"$ORCA" plugin validate plugin'
+      - name: Test the plugin
+        run: '"$ORCA" plugin test plugin'
+      - name: Render the panel scenarios
+        run: '"$ORCA" plugin check plugin'
