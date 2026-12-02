@@ -12,7 +12,7 @@ tailnet can read it and use the few actions `fleet.toml` allows (see the spec's 
 
 One file, `fleet.toml`, describes every machine.
 
-**Status: design.** Nothing is implemented yet. Read [docs/spec.md](docs/spec.md) for the
+**Status: early.** `spyhop check` validates `fleet.toml` (see [examples/fleet.toml](examples/fleet.toml)); the agent is not built yet. Read [docs/spec.md](docs/spec.md) for the
 design and [docs/plan.md](docs/plan.md) for the build order.
 
 Spyhop borrows proven approaches from [Beszel](https://github.com/henrygd/beszel),
