@@ -126,3 +126,19 @@ test('worker: an unchanged light is not sent again', async () => {
   assert.equal(host.callsOf('statusBar.update').length, 1)
   await worker.deactivate()
 })
+
+test('game mode on is a warning naming who paused what', () => {
+  const peer = machine('crowpc-dev', [unit('x.service')])
+  peer.machine!.game_mode = {
+    role: 'peer',
+    state: 'on',
+    source: 'peer',
+    detector: 'crowpc',
+    paused: [{ kind: 'stop_timer', unit: 'mercado-a.timer' }, { kind: 'freeze', unit: 'mercado-b.service' }]
+  }
+  const light = assess(view([peer]), NOW)
+  assert.equal(light.tone, 'warning')
+  assert.deepEqual(light.problems.map((p) => p.message), ['crowpc-dev: game mode paused by crowpc, 2 paused'])
+  peer.machine!.game_mode = { ...peer.machine!.game_mode, state: 'off', paused: [] }
+  assert.equal(assess(view([peer]), NOW).tone, 'success')
+})

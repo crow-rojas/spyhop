@@ -50,7 +50,18 @@ export function assess(view: SpyhopFleetView, now: number): Light {
       problems.push({ key: `partial:${entry.name}:${e}`, severity: 'warning', message: `${entry.name}: ${e}` })
     }
   }
-  // Game mode (plan task 8) will add a warning here.
+  // Game mode is a warning, never a failure: things are paused on purpose (plan task 8).
+  for (const entry of machines) {
+    const g = entry.machine?.game_mode
+    if (g?.state === 'on') {
+      const how = g.source === 'manual' ? 'on by hand' : g.source === 'peer' ? `paused by ${g.detector ?? 'the detector'}` : 'on'
+      problems.push({
+        key: `game:${entry.name}`,
+        severity: 'warning',
+        message: `${entry.name}: game mode ${how}, ${g.paused.length} paused`
+      })
+    }
+  }
 
   const dangers = problems.filter((p) => p.severity === 'danger').length
   const tone: Tone = dangers > 0 ? 'danger' : problems.length > 0 ? 'warning' : 'success'

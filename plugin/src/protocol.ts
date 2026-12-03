@@ -27,6 +27,21 @@ declare global {
     os: 'linux' | 'windows' | 'macos'
     version: string
     units: SpyhopUnit[]
+    /** Absent when this machine takes no part in game mode. */
+    game_mode?: SpyhopGameMode
+    errors?: string[]
+  }
+  /** `GET /api/v1/game-mode` (spec §9). */
+  type SpyhopGameMode = {
+    role: 'detector' | 'peer'
+    state: 'on' | 'off'
+    /** `manual` on the detector while a person's on/off holds; `peer` on a peer under lease. */
+    source: 'auto' | 'manual' | 'peer'
+    /** The machine that decides. */
+    detector?: string
+    since_ms?: number
+    lease_until_ms?: number
+    paused: { kind: 'stop_timer' | 'freeze' | 'end_task'; unit: string }[]
     errors?: string[]
   }
   type SpyhopFleetEntry = {

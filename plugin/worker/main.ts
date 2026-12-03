@@ -55,6 +55,27 @@ async function getJson(url: string, init: { method?: 'POST'; timeoutMs?: number 
   return response.json()
 }
 
+/** POST with a JSON body; same errors as getJson. */
+async function postJson(url: string, body: unknown): Promise<unknown> {
+  const response = await fetch(url, {
+    method: 'POST',
+    signal: AbortSignal.timeout(ACTION_TIMEOUT_MS),
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  if (!response.ok) {
+    let detail = ''
+    try {
+      const err = (await response.json()) as { error?: unknown }
+      if (typeof err.error === 'string') detail = `: ${err.error}`
+    } catch {
+      // not JSON
+    }
+    throw new Error(`HTTP ${response.status}${detail}`)
+  }
+  return response.json()
+}
+
 function describe(error: unknown): string {
   if (error instanceof Error) {
     if (error.name === 'TimeoutError') return `no answer in ${FETCH_TIMEOUT_MS / 1000} s`
@@ -144,6 +165,36 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('spyhop.refresh', async () => {
     return assess(await pollOnce(), Date.now()).tooltip
   })
+
+  /** POSTs a game mode setting to the machine that decides, through its serve URL (changes
+   *  exist only on the tailnet listener), then polls again. */
+  async function setGameMode(decide: (current: SpyhopGameMode) => 'on' | 'off' | 'auto'): Promise<string> {
+    const fleet = await pollOnce()
+    const detector = fleet.machines.find((m) => m.machine?.game_mode?.role === 'detector')
+    const g = detector?.machine?.game_mode
+    if (!detector || !g) {
+      const named = fleet.machines.map((m) => m.machine?.game_mode?.detector).find((d) => d !== undefined)
+      throw new Error(
+        named ? `Game mode is decided on ${named}, which is not reachable now.` : 'No machine in the fleet has game mode.'
+      )
+    }
+    const base = normalizeUrl(detector.url)
+    if (base === null) throw new Error(`machine ${detector.name} has no usable url`)
+    const mode = decide(g)
+    let next: SpyhopGameMode
+    try {
+      next = (await postJson(`${base}/api/v1/game-mode`, { mode })) as SpyhopGameMode
+    } catch (error) {
+      throw new Error(`Game mode on ${detector.name}: ${describe(error)}`)
+    }
+    orca.log(`game mode ${mode} on ${detector.name}: now ${next.state}`)
+    void pollOnce()
+    const how = next.source === 'manual' ? ' (by hand until set to automatic)' : ' (automatic)'
+    return `Game mode ${next.state}${how}, ${next.paused.length} paused on ${detector.name}.`
+  }
+
+  orca.commands.register('spyhop.gameMode.toggle', () => setGameMode((g) => (g.state === 'on' ? 'off' : 'on')))
+  orca.commands.register('spyhop.gameMode.auto', () => setGameMode(() => 'auto'))
 
   orca.panels.handle('unit.logs', async ({ machine, unit, lines }) => {
     const index = view.machines.findIndex((m) => m.name === machine)

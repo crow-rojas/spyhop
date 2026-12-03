@@ -36,6 +36,14 @@
       {
         "id": "spyhop.refresh",
         "title": "Spyhop: refresh fleet"
+      },
+      {
+        "id": "spyhop.gameMode.toggle",
+        "title": "Spyhop: toggle game mode"
+      },
+      {
+        "id": "spyhop.gameMode.auto",
+        "title": "Spyhop: game mode automatic"
       }
     ],
     "settings": [

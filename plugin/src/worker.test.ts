@@ -148,3 +148,70 @@ test('a refused restart carries the agent reason', async () => {
   )
   await worker.deactivate()
 })
+
+function gameFleet(state: 'on' | 'off', source: 'auto' | 'manual' = 'auto') {
+  const crowpc: SpyhopFleetEntry = {
+    name: 'crowpc',
+    url: 'https://crowpc.tailnet.ts.net',
+    reachable: true,
+    machine: {
+      name: 'crowpc',
+      os: 'windows',
+      version: '0.1.0',
+      units: [],
+      game_mode: { role: 'detector', state, source, detector: 'crowpc', paused: [] }
+    }
+  }
+  return { machines: [fleet.machines[0], crowpc] }
+}
+
+test('game mode commands post to the detecting machine and say what happened', async () => {
+  const posts: unknown[] = []
+  let current = gameFleet('off')
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url === 'http://127.0.0.1:7307/api/v1/fleet') {
+      return new Response(JSON.stringify(current), { status: 200 })
+    }
+    if (url === 'https://crowpc.tailnet.ts.net/api/v1/game-mode' && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { mode: string }
+      posts.push(body)
+      const state = body.mode === 'auto' ? 'off' : body.mode
+      const source = body.mode === 'auto' ? 'auto' : 'manual'
+      current = gameFleet(state as 'on' | 'off', source)
+      const g = current.machines[1].machine?.game_mode
+      return new Response(JSON.stringify({ ...g, paused: state === 'on' ? [{ kind: 'end_task', unit: 'Chrome Extraction' }] : [] }), { status: 200 })
+    }
+    throw new TypeError('fetch failed', { cause: new Error(`unexpected ${init?.method ?? 'GET'} ${url}`) })
+  }) as typeof fetch
+  const worker = await mountWorker(main, { host: mockHost({ settings: { seedUrl: 'http://127.0.0.1:7307' } }) })
+  const on = await worker.command('spyhop.gameMode.toggle')
+  assert.equal(on, 'Game mode on (by hand until set to automatic), 1 paused on crowpc.')
+  const off = await worker.command('spyhop.gameMode.toggle')
+  assert.match(String(off), /^Game mode off \(by hand/)
+  const auto = await worker.command('spyhop.gameMode.auto')
+  assert.match(String(auto), /^Game mode off \(automatic\)/)
+  assert.deepEqual(posts, [{ mode: 'on' }, { mode: 'off' }, { mode: 'auto' }])
+  await worker.deactivate()
+})
+
+test('game mode commands explain when the detecting machine cannot be reached', async () => {
+  const unreachable = {
+    machines: [
+      {
+        ...fleet.machines[0],
+        machine: {
+          ...fleet.machines[0].machine!,
+          game_mode: { role: 'peer', state: 'off', source: 'auto', detector: 'crowpc', paused: [] }
+        }
+      },
+      { name: 'crowpc', url: 'https://crowpc.tailnet.ts.net', reachable: false, error: 'timed out' }
+    ]
+  }
+  agent({ 'http://127.0.0.1:7307/api/v1/fleet': [200, unreachable] })
+  const worker = await mountWorker(main, { host: mockHost({ settings: { seedUrl: 'http://127.0.0.1:7307' } }) })
+  await assert.rejects(worker.command('spyhop.gameMode.toggle'), /decided on crowpc, which is not reachable/)
+  agent({ 'http://127.0.0.1:7307/api/v1/fleet': [200, fleet] })
+  await assert.rejects(worker.command('spyhop.gameMode.auto'), /No machine in the fleet has game mode/)
+  await worker.deactivate()
+})
