@@ -9,7 +9,8 @@ systemd units and timers (state, last and next run) and the selected unit's last
 - `src/panel.tsx`: the panel (Orca components, no build step). `src/protocol.ts` types both sides.
 - `worker/health.ts`: the status bar traffic light and when to notify (pure rules, tested).
 - Access it asks for: its own settings and storage, and desktop notifications
-  (`settings:own`, `storage:own`, `notifications:show`). Orca 1.4.248 or newer.
+  (`settings:own`, `storage:own`, `notifications:show`), plus one MCP server for agents
+  (`http://127.0.0.1:7307/mcp`). Orca 1.4.276 or newer.
 
 ## Status bar and notifications
 
@@ -28,7 +29,7 @@ for an hour, even if it clears and comes back. Yellow never notifies.
 
 ## Install on the Mac (from the repository folder)
 
-Prerequisites: Orca 1.4.248 or newer, and a Spyhop agent published on the tailnet
+Prerequisites: Orca 1.4.276 or newer, and a Spyhop agent published on the tailnet
 (`docs/install-linux.md`, steps 1 to 3, on crowpc-dev). Check it from the Mac first:
 
 ```sh
@@ -67,6 +68,34 @@ check. `orca plugin logs local.spyhop` shows the worker's log.
 
 To update after a `git pull`, Orca reloads the development folder by itself
 (`orca plugin dev reload` forces it). To remove it: `orca plugin dev unload ~/path/to/spyhop/plugin`.
+
+## MCP server for agents
+
+The plugin also offers the agents Orca launches an MCP server, `spyhop`, at
+`http://127.0.0.1:7307/mcp`: the Spyhop agent on the agent's own machine, read-only. It has three
+tools:
+
+- `fleet_status`: which machines answer, failed units, CPU/memory, troubled containers;
+- `unit_status`: units filtered by machine, a glob such as `mercado-*.timer`, or `failed_only`, with
+  last and next timer runs in UTC;
+- `unit_logs`: the newest journal lines of one watched unit (at most 500).
+
+Game mode and window rules come later and show as `null` (unknown) until then.
+
+Exit check, once the agent runs on crowpc-dev and the plugin is enabled (with `--approve`, since
+adding an MCP server is new access): in Orca, start a Claude Code agent in a crowpc-dev workspace
+and ask "is game mode on and which mercado timers failed today?". It should call `fleet_status`
+and `unit_status`, say game mode is not reported yet, and list failed `mercado-*` timers (or
+none).
+
+Whether Orca offers a plugin's MCP server to agents that run on a remote Orca server (crowpc-dev
+runs `orca-serve`) is an open question (spec Q4). If the agent does not see the `spyhop` tools,
+add the server by hand on that host, either way:
+
+- Orca → Settings → MCP servers → add `spyhop` with URL `http://127.0.0.1:7307/mcp`; or
+- for Claude Code there: `claude mcp add --transport http spyhop http://127.0.0.1:7307/mcp`, or the
+  stdio form `claude mcp add spyhop -- spyhop mcp` (needs `spyhop` on `PATH`; it reads the local
+  agent).
 
 ## Develop
 

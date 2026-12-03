@@ -172,7 +172,9 @@ Each with the alternatives considered and why this one.
   same binary (needs `spyhop` on the agent host's PATH), or the person adds the server by hand in
   Orca's Settings → MCP servers, which needs no plugin. Verified 2026-12-02: the manifest in §12,
   with this `http://127.0.0.1` URL, passes `orca plugin validate` (1.4.282); Orca's `BotToolUrl`
-  accepts any http(s) URL without credentials. **UNVERIFIED**: that agents actually connect to it,
+  accepts any http(s) URL without credentials. Built in plan task 9: tools `fleet_status`,
+  `unit_status`, `unit_logs`, with `spyhop mcp` the stdio form of the same tools.
+  **UNVERIFIED**: that agents actually connect to it,
   and whether a contribution reaches agents on a remote Orca server host (docs: "on each host where
   the plugin is installed and enabled"). Q4.
 - Read-only because the callers are the agents the person is supervising. This keeps the MCP
@@ -551,7 +553,8 @@ with an MIT project.
 | windows | 0.101.0 | MIT/Apache-2.0 | Win32, COM, Task Scheduler |
 | winvd | 0.0.49 | MIT | Windows virtual desktops (Windows 11 24H2 26100.2605+; pulls `windows` 0.58, a second copy) |
 | x11rb | 0.14.0 | MIT/Apache-2.0 | X11/EWMH |
-| rmcp | 3.12.1 | Apache-2.0 | official Rust MCP SDK; `transport-streamable-http-server` (tower service, `nest_service` in axum) and `transport-io` (stdio) |
+| rmcp | 3.12.1 | Apache-2.0 | official Rust MCP SDK; `transport-streamable-http-server` (tower service, `route_service` in axum) and `transport-io` (stdio) |
+| schemars | 1.2.3 | MIT | JSON Schemas of the MCP tools' input and output (what rmcp's `#[tool]` uses) |
 
 Rejected: `systemd` crate (libsystemd FFI, LGPL-2.1+ with exception, C toolchain); `sd-journal`
 (AGPL-3.0, stale since 2021); `systemd-zbus` (stale since 2025-05); `libtailscale` (embeds

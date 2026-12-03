@@ -259,6 +259,20 @@ because game mode reuses the Windows agent's process model.
   the remote Orca server (spec Q4), the PR records that and the README documents adding it by hand.
 - Test: rmcp in-process client tests per tool, and a request with a foreign `Origin` refused;
   manual check above.
+- Built 2026-12-02 (`crates/spyhop/src/mcp.rs`) with three tools: `fleet_status`,
+  `unit_status` (filter by `machine`, glob `pattern`, `failed_only`) and `unit_logs` (default 50
+  lines, at most 500, each cut to 2000 characters). All carry `readOnlyHint`. `game_mode` and
+  `window_rules` are fields of `fleet_status` that stay `null` ("unknown", not "off") until tasks
+  7 and 8 add their tools. `/mcp` is on the loopback router only, behind the listener's
+  `Host`/`Origin` guard (rmcp's own loopback `Host` check stays on), and reads the agent
+  in-process. `spyhop mcp` (stdio) reads the local agent's `127.0.0.1:<port>` API; it takes the
+  port from `--port`, else `[auth].port`, else 7307. A peer's logs come from that peer's serve URL,
+  as the fan-out does. Checked by hand on crowpc-dev against the agent run as the user: stdio
+  handshake, `tools/list`, the `mercado-*.timer` units with their last run, `fleet_status`, and
+  `user:ci-node.service` logs; over HTTP, `initialize` answered on `/mcp`, with 403 for a foreign
+  `Origin`, 421 for a foreign `Host`, and 404 on the tailnet socket. The exit check, a Claude Code
+  agent launched by Orca using the plugin's server, needs the agent installed and the plugin on the
+  Mac: `plugin/README.md` has it, and the fallback of adding the server by hand (Q4).
 
 ## 10. Linux window backends
 
