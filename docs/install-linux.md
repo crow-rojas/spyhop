@@ -36,6 +36,11 @@ the tailnet listener refuses any other `Host`. `[auth].allow` lists the Tailscal
 `[machines.<name>.systemd].user`; that user needs a running manager (`loginctl enable-linger <user>`
 if it should run without a login).
 
+Game mode (spec §9) records what it pauses in `game-mode.json` in the state directory
+(`/var/lib/spyhop` from the unit's `StateDirectory=spyhop`, or `$STATE_DIRECTORY`) before pausing,
+and restores exactly that on `off`, after a 5-minute lease without word from the deciding machine,
+or on the next start after a crash. It refuses to pause when that file cannot be written.
+
 `[machines.<name>].peers` are the machines `/api/v1/fleet` asks, each at its `url`, through
 `tailscale serve` on that machine: each peer's `[auth].allow` must list the login that owns this
 device (the same file everywhere does that). `[machines.<name>.docker].socket` lists containers

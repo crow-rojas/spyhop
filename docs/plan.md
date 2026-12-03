@@ -259,6 +259,22 @@ because game mode reuses the Windows agent's process model.
   killing the Windows agent mid-game restores the WSL timers within 5 minutes.
 - Test: unit tests for the state machine (hysteresis, manual override wins), the lease and the
   restore state file; manual check above.
+- Built 2026-12-02, code only (the Windows detection and `pause_tasks` are task 7's backend):
+  `spyhop-core::game` (`is_game`, the `Detector` hysteresis) and four `Backend` methods with
+  default bodies, agreed with task 7: `game_signal`, `pause_targets`, `pause`, `resume`. The
+  shared controller (`crates/spyhop/src/game.rs`) is the detector on `detect_on` (samples every
+  2 s, tells its `game_mode.peers` `on` every 60 s and `off` once) and the peer elsewhere (5-minute
+  lease). The state file is written before each pause; restore undoes services and tasks before
+  timers; pausing is refused without a writable file. Added while building it: units already frozen
+  are not recorded (someone else froze them, so restore must not thaw them); `GET` is on both
+  listeners and in `/machine`, `POST` on the tailnet only; the phone page shows buttons on the
+  deciding machine only. Checked by hand on crowpc-dev with transient user units
+  (`spyhop-test-e2e-*`, removed after) and the agent as a peer: `on` stopped the timer and froze the
+  service, `kill -9` then a restart restored both from the file, `on`/`off` cycled, and a single
+  `on` with no renewal restored by itself after the lease. `cargo test -p spyhop-linux --test
+  game_mode -- --ignored` runs the systemd steps on transient units. Not checked: the exit
+  criteria on crowpc (a real game, the Windows agent, the `mercado-*` timers), which need task 7's
+  backend and the owner's go-ahead.
 
 ## 9. MCP server for agents
 
