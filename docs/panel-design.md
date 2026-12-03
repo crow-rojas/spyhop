@@ -1,6 +1,6 @@
 # Panel design (Orca right sidebar)
 
-The Spyhop panel (`plugin/src/panel.tsx`) is designed for Orca's right sidebar at 320-400 px;
+The Treile panel (`plugin/src/panel.tsx`) is designed for Orca's right sidebar at 320-400 px;
 wider is a bonus. It uses only Orca's components (no build step, no dependencies), so it follows
 Orca's light and dark themes, focus and keyboard rules.
 

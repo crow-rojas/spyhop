@@ -46,28 +46,28 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo build --workspace --release
-      - run: cargo run --release -p spyhop -- --version
-      - name: spyhop check on the worked example
+      - run: cargo run --release -p treile -- --version
+      - name: treile check on the worked example
         shell: bash
         run: |
           for m in crowpc crowpc-dev mac; do
-            cargo run --release -q -p spyhop -- check --config examples/fleet.toml --machine "$m"
+            cargo run --release -q -p treile -- check --config examples/fleet.toml --machine "$m"
           done
       # Release binaries of main for installing by hand before a tagged release (plan task 12).
       - name: Upload the Linux binary
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spyhop-linux-x64
-          path: target/release/spyhop
+          name: treile-linux-x64
+          path: target/release/treile
           retention-days: 14
           if-no-files-found: error
       - name: Upload the Windows binary
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spyhop-windows-x64
-          path: target/release/spyhop.exe
+          name: treile-windows-x64
+          path: target/release/treile.exe
           retention-days: 14
           if-no-files-found: error
 
@@ -89,8 +89,8 @@ jobs:
           sleep 1
       - name: Window rules on X11
         env:
-          SPYHOP_X11_TEST_DISPLAY: ":99"
-        run: cargo test -p spyhop-linux --test x11 -- --nocapture
+          TREILE_X11_TEST_DISPLAY: ":99"
+        run: cargo test -p treile-linux --test x11 -- --nocapture
 
   plugin:
     runs-on: ubuntu-latest

@@ -1,12 +1,12 @@
 {
-  "id": "crow-rojas.spyhop",
+  "id": "crow-rojas.treile",
   "source": {
     "kind": "git",
-    "url": "https://github.com/crow-rojas/spyhop.git",
+    "url": "https://github.com/crow-rojas/treile.git",
     "ref": "main",
     "path": "plugin"
   },
-  "description": "Watch over the machines your coding agents run on: systemd units, timers, their logs, Docker containers and CPU/memory across a Tailscale fleet, with a status bar traffic light and failure notifications. Needs the Spyhop agent on each machine.",
+  "description": "Watch over the machines your coding agents run on: systemd units, timers, their logs, Docker containers and CPU/memory across a Tailscale fleet, with a status bar traffic light and failure notifications. Needs the Treile agent on each machine.",
   "categories": ["monitoring", "devops"],
   "releases": []
 }

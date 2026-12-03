@@ -8,5 +8,5 @@ serves `/api/v1/game-mode` (plan task 8); setting it works through the tailnet U
 
 The agent sends a Content-Security-Policy that allows only this page's own inline style and
 script, by SHA-256, and requests to its own origin. After editing either block, run
-`cargo test -p spyhop phone_page`: it fails with the new hashes to put in
-`crates/spyhop/src/server/page.rs`. Values from the agent are inserted with `textContent` only.
+`cargo test -p treile phone_page`: it fails with the new hashes to put in
+`crates/treile/src/server/page.rs`. Values from the agent are inserted with `textContent` only.

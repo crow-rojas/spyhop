@@ -11,23 +11,23 @@ socket that `tailscale serve` publishes on the tailnet with HTTPS and the caller
 ## 1. Binary and config
 
 From a release (once one exists, see `docs/release.md`), download the archive for this machine
-from the GitHub Release (`spyhop-x86_64-unknown-linux-gnu.tar.xz`, or `aarch64`), check it
+from the GitHub Release (`treile-x86_64-unknown-linux-gnu.tar.xz`, or `aarch64`), check it
 against its `.sha256`, and install the binary system-wide for the service:
 
 ```sh
-tar -xJf spyhop-x86_64-unknown-linux-gnu.tar.xz
-sudo install -m 0755 spyhop-x86_64-unknown-linux-gnu/spyhop /usr/local/bin/spyhop
+tar -xJf treile-x86_64-unknown-linux-gnu.tar.xz
+sudo install -m 0755 treile-x86_64-unknown-linux-gnu/treile /usr/local/bin/treile
 ```
 
-(`spyhop-installer.sh` from the release puts it in `~/.local/bin` instead, which suits running it
+(`treile-installer.sh` from the release puts it in `~/.local/bin` instead, which suits running it
 by hand, not a root service.) Or build it:
 
 ```sh
-cargo build --release -p spyhop
-sudo install -m 0755 target/release/spyhop /usr/local/bin/spyhop
-sudo install -d -m 0755 /etc/spyhop
-sudo install -m 0644 fleet.toml /etc/spyhop/fleet.toml   # your file; see examples/fleet.toml
-spyhop check --config /etc/spyhop/fleet.toml             # prints the section this host picks
+cargo build --release -p treile
+sudo install -m 0755 target/release/treile /usr/local/bin/treile
+sudo install -d -m 0755 /etc/treile
+sudo install -m 0644 fleet.toml /etc/treile/fleet.toml   # your file; see examples/fleet.toml
+treile check --config /etc/treile/fleet.toml             # prints the section this host picks
 ```
 
 `[machines.<name>].url` must be this machine's serve URL (`https://<host>.<tailnet>.ts.net`):
@@ -51,20 +51,20 @@ session's autostart. `/api/v1/health` shows `window_rules` with the reason when 
 ## 2. systemd unit
 
 ```sh
-sudo install -m 0644 packaging/linux/spyhop.service /etc/systemd/system/spyhop.service
+sudo install -m 0644 packaging/linux/treile.service /etc/systemd/system/treile.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now spyhop.service
-journalctl -u spyhop.service -n 20
+sudo systemctl enable --now treile.service
+journalctl -u treile.service -n 20
 ```
 
-The unit runs the agent as root with `RuntimeDirectory=spyhop`, so the socket is
-`/run/spyhop/tailnet.sock`, mode 0600. It needs `journalctl`, `systemd-stdio-bridge` and
+The unit runs the agent as root with `RuntimeDirectory=treile`, so the socket is
+`/run/treile/tailnet.sock`, mode 0600. It needs `journalctl`, `systemd-stdio-bridge` and
 `setpriv` (util-linux) on `PATH`; Ubuntu 24.04 has all three.
 
 ## 3. Publish on the tailnet
 
 ```sh
-sudo tailscale serve --bg unix:/run/spyhop/tailnet.sock
+sudo tailscale serve --bg unix:/run/treile/tailnet.sock
 tailscale serve status
 ```
 
@@ -89,11 +89,11 @@ curl -s -H 'Host: 127.0.0.1:7307' http://127.0.0.1:7307/api/v1/health        # 2
 curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: evil.example' http://127.0.0.1:7307/api/v1/health   # 421
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Host: 127.0.0.1:7307' \
   http://127.0.0.1:7307/api/v1/units/x.service/restart                           # 404: no mutation here
-curl --unix-socket /run/spyhop/tailnet.sock http://x/api/v1/health              # as a normal user: permission denied
+curl --unix-socket /run/treile/tailnet.sock http://x/api/v1/health              # as a normal user: permission denied
 ```
 
 Units in both `watch` and `control` can be started, stopped and restarted through the serve URL
-only; every call is logged with the caller's login (`journalctl -u spyhop.service`):
+only; every call is logged with the caller's login (`journalctl -u treile.service`):
 
 ```sh
 curl -s -X POST https://<host>.<tailnet>.ts.net/api/v1/units/<unit>.service/restart   # {"result":"done",...}
@@ -104,10 +104,25 @@ curl -s -X POST https://<host>.<tailnet>.ts.net/api/v1/units/<watched-only>.serv
 or `off` with the reason. `/api/v1/fleet` lists this machine first, then each peer with
 `reachable`, `latency_ms` and, when unreachable, `error`.
 
+## Moving from Spyhop (before 0.2.0)
+
+The binary, config directory, unit and socket all carry the new name. Install `treile` as in
+step 1, then:
+
+```sh
+sudo systemctl disable --now spyhop.service
+sudo install -d -m 0755 /etc/treile
+sudo mv /etc/spyhop/fleet.toml /etc/treile/fleet.toml && sudo rmdir /etc/spyhop
+sudo install -m 0644 packaging/linux/treile.service /etc/systemd/system/treile.service
+sudo rm /etc/systemd/system/spyhop.service /usr/local/bin/spyhop
+sudo systemctl daemon-reload && sudo systemctl enable --now treile.service
+sudo tailscale serve --bg unix:/run/treile/tailnet.sock   # the socket path changed with the name
+```
+
 ## Remove
 
 ```sh
 sudo tailscale serve reset   # removes every serve config of this node: check `tailscale serve status` first
-sudo systemctl disable --now spyhop.service
-sudo rm /etc/systemd/system/spyhop.service /usr/local/bin/spyhop
+sudo systemctl disable --now treile.service
+sudo rm /etc/systemd/system/treile.service /usr/local/bin/treile
 ```

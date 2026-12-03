@@ -1,12 +1,12 @@
 {
   "manifestVersion": 2,
   "execution": "trusted-worker",
-  "id": "spyhop",
-  "name": "Spyhop",
+  "id": "treile",
+  "name": "Treile",
   "version": "0.1.1",
   "description": "Watch over the machines your coding agents run on: systemd units, timers and their logs.",
   "license": "MIT",
-  "repository": "https://github.com/crow-rojas/spyhop",
+  "repository": "https://github.com/crow-rojas/treile",
   "icon": "assets/icon.png",
   "engines": {
     "orca": ">=1.4.276"
@@ -17,7 +17,7 @@
     "panels": [
       {
         "id": "fleet",
-        "title": "Spyhop",
+        "title": "Treile",
         "icon": "activity",
         "entry": "src/panel.tsx",
         "ui": "components"
@@ -29,22 +29,22 @@
         "text": "Fleet",
         "icon": "activity",
         "tone": "neutral",
-        "tooltip": "Spyhop",
-        "command": "spyhop.refresh"
+        "tooltip": "Treile",
+        "command": "treile.refresh"
       }
     ],
     "commands": [
       {
-        "id": "spyhop.refresh",
-        "title": "Spyhop: refresh fleet"
+        "id": "treile.refresh",
+        "title": "Treile: refresh fleet"
       },
       {
-        "id": "spyhop.gameMode.toggle",
-        "title": "Spyhop: toggle game mode"
+        "id": "treile.gameMode.toggle",
+        "title": "Treile: toggle game mode"
       },
       {
-        "id": "spyhop.gameMode.auto",
-        "title": "Spyhop: game mode automatic"
+        "id": "treile.gameMode.auto",
+        "title": "Treile: game mode automatic"
       }
     ],
     "settings": [
@@ -64,7 +64,7 @@
     ],
     "mcpServers": [
       {
-        "name": "spyhop",
+        "name": "treile",
         "url": "http://127.0.0.1:7307/mcp"
       }
     ]

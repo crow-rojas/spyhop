@@ -15,10 +15,10 @@ export type UnitRow = {
   key: string
   /** What the row shows: `mercado-merge`, `ci-node (user)`, `ci-node-run@987deadd… (user)`. */
   label: string
-  service?: SpyhopUnit
-  timer?: SpyhopUnit
+  service?: TreileUnit
+  timer?: TreileUnit
   /** A Windows scheduled task, or any other unit type. */
-  other?: SpyhopUnit
+  other?: TreileUnit
   status: Status
   /** Problems first, then what runs, then what waits. */
   rank: number
@@ -39,7 +39,7 @@ function label(key: string): string {
 }
 
 function statusOf(row: Omit<UnitRow, 'status' | 'rank'>, now: number): Status {
-  const units = [row.service, row.timer, row.other].filter((u): u is SpyhopUnit => u !== undefined)
+  const units = [row.service, row.timer, row.other].filter((u): u is TreileUnit => u !== undefined)
   if (units.some((u) => u.failed)) return 'failed'
   const t = row.timer
   const next = msOf(t?.next_elapse_usec)
@@ -57,7 +57,7 @@ function statusOf(row: Omit<UnitRow, 'status' | 'rank'>, now: number): Status {
 }
 
 /** Pairs a machine's units into rows, problems first, then by name. */
-export function rows(units: SpyhopUnit[], now: number): UnitRow[] {
+export function rows(units: TreileUnit[], now: number): UnitRow[] {
   const byKey = new Map<string, Omit<UnitRow, 'status' | 'rank'>>()
   for (const u of units) {
     const m = u.manager !== 'task' ? /^(.*)\.(service|timer)$/.exec(u.name) : null
@@ -81,7 +81,7 @@ export function needsAttention(r: UnitRow): boolean {
 }
 
 /** The unit whose journal a row's detail shows: the service (what ran), else the timer. */
-export function logUnit(r: UnitRow): SpyhopUnit | undefined {
+export function logUnit(r: UnitRow): TreileUnit | undefined {
   return r.service ?? r.timer ?? (r.other?.manager === 'task' ? undefined : r.other)
 }
 
@@ -95,7 +95,7 @@ export function failure(r: UnitRow): string {
 export type Summary = { tone: 'success' | 'warning' | 'danger' | 'neutral'; text: string }
 
 /** One line per machine: `all ok`, `2 failed`, `1 overdue`, `unreachable`. */
-export function summary(entry: SpyhopFleetEntry, now: number): Summary {
+export function summary(entry: TreileFleetEntry, now: number): Summary {
   if (!entry.reachable || !entry.machine) return { tone: 'danger', text: 'unreachable' }
   const rs = rows(entry.machine.units, now)
   const failed = rs.filter((r) => r.status === 'failed').length
@@ -107,7 +107,7 @@ export function summary(entry: SpyhopFleetEntry, now: number): Summary {
 }
 
 /** `linux · 22 units · CPU 12 % · memory 45 %`, from what the agent reports. */
-export function machineFacts(m: SpyhopMachine): string {
+export function machineFacts(m: TreileMachine): string {
   const parts: string[] = [m.os, `${m.units.length} units`]
   if (m.metrics) {
     parts.push(`CPU ${Math.round(m.metrics.cpu_percent)} %`)
@@ -120,7 +120,7 @@ export function machineFacts(m: SpyhopMachine): string {
 
 /** Short, local timestamps: `21:05:32` today, `Dec 1 21:05` before. Level tags for errors and
  *  warnings, so they stand out in a plain-text log. */
-export function formatLogs(lines: SpyhopLogLine[], now: number, maxBytes = 64 * 1024): string {
+export function formatLogs(lines: TreileLogLine[], now: number, maxBytes = 64 * 1024): string {
   const today = new Date(now).toDateString()
   const pad = (n: number) => String(n).padStart(2, '0')
   const text = lines

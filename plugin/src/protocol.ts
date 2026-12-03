@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Cristóbal Rojas
 
 // The panel <-> worker contract, read by src/panel.tsx and worker/main.ts. The agent's JSON
-// shapes mirror crates/spyhop-core/src/api.rs.
+// shapes mirror crates/treile-core/src/api.rs.
 export {}
 
 declare global {
   /** One systemd unit, as the agent reports it. */
-  type SpyhopUnit = {
+  type TreileUnit = {
     name: string
     /** `task`: a Windows scheduled task (no journal, run/end instead of restart). */
     manager: 'system' | 'user' | 'task'
@@ -23,12 +23,12 @@ declare global {
     controllable: boolean
     failed: boolean
   }
-  type SpyhopMachine = {
+  type TreileMachine = {
     name: string
     os: 'linux' | 'windows' | 'macos'
     version: string
-    units: SpyhopUnit[]
-    /** CPU, memory, disks (crates/spyhop-core/src/api.rs `Metrics`). */
+    units: TreileUnit[]
+    /** CPU, memory, disks (crates/treile-core/src/api.rs `Metrics`). */
     metrics?: {
       cpu_percent: number
       cpus: number
@@ -40,11 +40,11 @@ declare global {
     /** Docker containers, when `[docker]` is configured. */
     containers?: { name: string; image: string; state: string; status: string; health?: string }[]
     /** Absent when this machine takes no part in game mode. */
-    game_mode?: SpyhopGameMode
+    game_mode?: TreileGameMode
     errors?: string[]
   }
   /** `GET /api/v1/game-mode` (spec §9). */
-  type SpyhopGameMode = {
+  type TreileGameMode = {
     role: 'detector' | 'peer'
     state: 'on' | 'off'
     /** `manual` on the detector while a person's on/off holds; `peer` on a peer under lease. */
@@ -56,14 +56,14 @@ declare global {
     paused: { kind: 'stop_timer' | 'freeze' | 'end_task'; unit: string }[]
     errors?: string[]
   }
-  type SpyhopFleetEntry = {
+  type TreileFleetEntry = {
     name: string
     url: string
     reachable: boolean
-    machine?: SpyhopMachine
+    machine?: TreileMachine
     error?: string
   }
-  type SpyhopLogLine = {
+  type TreileLogLine = {
     time_usec: number
     priority?: number
     identifier?: string
@@ -73,43 +73,43 @@ declare global {
   }
   /** `POST /api/v1/units/{unit}/restart`: the job systemd queued, and its result when it
    *  finished within the agent's wait (absent while it still runs). */
-  type SpyhopUnitActionResult = {
+  type TreileUnitActionResult = {
     unit: string
     action: 'start' | 'stop' | 'restart'
     job: string
     result?: string
   }
   /** What the panel draws: the last poll, rebuilt from scratch by every poll. */
-  type SpyhopFleetView = {
+  type TreileFleetView = {
     /** The `seedUrl` setting; null when unset. */
     seedUrl: string | null
     /** When the last poll finished (ms since the epoch); null before the first. */
     fetchedAt: number | null
     /** Why the last poll failed; null when it worked. */
     error: string | null
-    machines: SpyhopFleetEntry[]
+    machines: TreileFleetEntry[]
   }
 }
 
 declare module 'orca' {
   interface PluginRequests {
     /** The last poll; polls first when there is none or it is older than the poll interval. */
-    'fleet.get': { output: SpyhopFleetView }
+    'fleet.get': { output: TreileFleetView }
     /** Polls now. */
-    'fleet.refresh': { output: SpyhopFleetView }
+    'fleet.refresh': { output: TreileFleetView }
     /** The last `lines` journal lines of a watched unit of one machine. */
     'unit.logs': {
       input: { machine: string; unit: string; lines?: number }
-      output: { unit: string; lines: SpyhopLogLine[] }
+      output: { unit: string; lines: TreileLogLine[] }
     }
     /** Restarts a controllable unit through its machine's serve URL, then polls again. */
     'unit.restart': {
       input: { machine: string; unit: string }
-      output: SpyhopUnitActionResult
+      output: TreileUnitActionResult
     }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel after each poll. */
-    'fleet.changed': SpyhopFleetView
+    'fleet.changed': TreileFleetView
   }
 }

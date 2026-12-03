@@ -46,10 +46,10 @@ body:
       label: OS version
       placeholder: e.g. Ubuntu 24.04, Windows 11 24H2, macOS 15.5
   - type: input
-    id: spyhop-version
+    id: treile-version
     attributes:
-      label: spyhop --version
-      placeholder: spyhop 0.1.0
+      label: treile --version
+      placeholder: treile 0.1.0
     validations:
       required: true
   - type: input
@@ -66,5 +66,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: The agent's log (`journalctl -u spyhop`, or its console), or `orca plugin logs local.spyhop`.
+      description: The agent's log (`journalctl -u treile`, or its console), or `orca plugin logs local.treile`.
       render: text

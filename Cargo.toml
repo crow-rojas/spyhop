@@ -7,7 +7,7 @@ version = "0.1.1"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
-repository = "https://github.com/crow-rojas/spyhop"
+repository = "https://github.com/crow-rojas/treile"
 publish = false
 
 [workspace.lints.rust]

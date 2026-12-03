@@ -1870,75 +1870,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "spyhop"
-version = "0.1.1"
-dependencies = [
- "axum",
- "base64",
- "clap",
- "gethostname",
- "http-body-util",
- "reqwest",
- "rmcp",
- "schemars",
- "serde",
- "serde_json",
- "sha2",
- "spyhop-core",
- "spyhop-linux",
- "spyhop-windows",
- "sysinfo",
- "tokio",
- "toml",
- "tower",
- "tracing",
- "tracing-subscriber",
- "winresource",
-]
-
-[[package]]
-name = "spyhop-core"
-version = "0.1.1"
-dependencies = [
- "regex",
- "serde",
- "toml",
-]
-
-[[package]]
-name = "spyhop-linux"
-version = "0.1.1"
-dependencies = [
- "bollard",
- "futures-util",
- "rustix",
- "serde",
- "serde_json",
- "spyhop-core",
- "tokio",
- "x11rb",
- "x11rb-protocol",
- "zbus",
- "zbus_systemd",
-]
-
-[[package]]
-name = "spyhop-macos"
-version = "0.1.1"
-
-[[package]]
-name = "spyhop-windows"
-version = "0.1.1"
-dependencies = [
- "serde",
- "spyhop-core",
- "tokio",
- "windows 0.101.0",
- "windows 0.58.0",
- "winvd",
-]
-
-[[package]]
 name = "sse-stream"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2290,6 +2221,75 @@ dependencies = [
  "tracing",
  "tracing-core",
  "tracing-log",
+]
+
+[[package]]
+name = "treile"
+version = "0.1.1"
+dependencies = [
+ "axum",
+ "base64",
+ "clap",
+ "gethostname",
+ "http-body-util",
+ "reqwest",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysinfo",
+ "tokio",
+ "toml",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "treile-core",
+ "treile-linux",
+ "treile-windows",
+ "winresource",
+]
+
+[[package]]
+name = "treile-core"
+version = "0.1.1"
+dependencies = [
+ "regex",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "treile-linux"
+version = "0.1.1"
+dependencies = [
+ "bollard",
+ "futures-util",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
+ "treile-core",
+ "x11rb",
+ "x11rb-protocol",
+ "zbus",
+ "zbus_systemd",
+]
+
+[[package]]
+name = "treile-macos"
+version = "0.1.1"
+
+[[package]]
+name = "treile-windows"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "tokio",
+ "treile-core",
+ "windows 0.101.0",
+ "windows 0.58.0",
+ "winvd",
 ]
 
 [[package]]

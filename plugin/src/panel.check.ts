@@ -7,7 +7,7 @@ import { defineCheck } from 'orca/testing'
 import { demoFleet } from './fixtures'
 
 const seedUrl = 'https://crowpc-dev.tailnet.ts.net'
-const fleet = (machines: SpyhopFleetEntry[], error: string | null = null) => ({
+const fleet = (machines: TreileFleetEntry[], error: string | null = null) => ({
   'fleet.get': { seedUrl, fetchedAt: Date.now() - 12_000, error, machines }
 })
 

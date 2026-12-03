@@ -152,7 +152,7 @@ test('a refused restart carries the agent reason', async () => {
 })
 
 function gameFleet(state: 'on' | 'off', source: 'auto' | 'manual' = 'auto') {
-  const crowpc: SpyhopFleetEntry = {
+  const crowpc: TreileFleetEntry = {
     name: 'crowpc',
     url: 'https://crowpc.tailnet.ts.net',
     reachable: true,
@@ -187,11 +187,11 @@ test('game mode commands post to the detecting machine and say what happened', a
     throw new TypeError('fetch failed', { cause: new Error(`unexpected ${init?.method ?? 'GET'} ${url}`) })
   }) as typeof fetch
   const worker = await mountWorker(main, { host: mockHost({ settings: { seedUrl: 'http://127.0.0.1:7307' } }) })
-  const on = await worker.command('spyhop.gameMode.toggle')
+  const on = await worker.command('treile.gameMode.toggle')
   assert.equal(on, 'Game mode on (by hand until set to automatic), 1 paused on crowpc.')
-  const off = await worker.command('spyhop.gameMode.toggle')
+  const off = await worker.command('treile.gameMode.toggle')
   assert.match(String(off), /^Game mode off \(by hand/)
-  const auto = await worker.command('spyhop.gameMode.auto')
+  const auto = await worker.command('treile.gameMode.auto')
   assert.match(String(auto), /^Game mode off \(automatic\)/)
   assert.deepEqual(posts, [{ mode: 'on' }, { mode: 'off' }, { mode: 'auto' }])
   await worker.deactivate()
@@ -212,9 +212,9 @@ test('game mode commands explain when the detecting machine cannot be reached', 
   }
   agent({ 'http://127.0.0.1:7307/api/v1/fleet': [200, unreachable] })
   const worker = await mountWorker(main, { host: mockHost({ settings: { seedUrl: 'http://127.0.0.1:7307' } }) })
-  await assert.rejects(worker.command('spyhop.gameMode.toggle'), /decided on crowpc, which is not reachable/)
+  await assert.rejects(worker.command('treile.gameMode.toggle'), /decided on crowpc, which is not reachable/)
   agent({ 'http://127.0.0.1:7307/api/v1/fleet': [200, fleet] })
-  await assert.rejects(worker.command('spyhop.gameMode.auto'), /No machine in the fleet has game mode/)
+  await assert.rejects(worker.command('treile.gameMode.auto'), /No machine in the fleet has game mode/)
   await worker.deactivate()
 })
 

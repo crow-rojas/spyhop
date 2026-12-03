@@ -1,4 +1,4 @@
-# Spyhop: design spec
+# Treile: design spec
 
 Status: design, 2026-12-02. Build order in [plan.md](plan.md).
 
@@ -16,7 +16,7 @@ Orca server, Docker), browser windows the agents drive, and a person who also us
 
 Today that is watched with `ssh` and `systemctl`, and arranged by hand: Chrome windows the agents
 open land on the person's virtual desktop and take focus, and heavy jobs keep running while the
-person plays a game. Spyhop does three things:
+person plays a game. Treile does three things:
 
 1. **Watch**: services, timers, their logs, Docker containers, CPU/memory, per machine, in one view
    inside [Orca](https://github.com/stablyai/orca) (the IDE the agents run in), on a phone, and
@@ -31,17 +31,17 @@ person plays a game. Spyhop does three things:
 ```
  Mac (Orca desktop)                    crowpc (Windows 11)          crowpc-dev (WSL2 Ubuntu)
  ┌──────────────────────┐              ┌───────────────────┐        ┌─────────────────────┐
- │ Orca plugin           │  HTTPS over  │ spyhop agent      │  peer  │ spyhop agent        │
+ │ Orca plugin           │  HTTPS over  │ treile agent      │  peer  │ treile agent        │
  │  worker (Node) ───────┼──tailnet────▶│  windows, tasks,  │◀──────▶│  systemd, journal,  │
  │  panel, status bar,   │              │  game detection   │        │  docker, metrics    │
  │  notifications        │              │ tailscale serve   │        │ tailscale serve     │
- │ spyhop agent (metrics)│              └───────────────────┘        └─────────────────────┘
+ │ treile agent (metrics)│              └───────────────────┘        └─────────────────────┘
  └──────────────────────┘                     ▲                              ▲
        agents launched by Orca ── MCP http://127.0.0.1:7307/mcp (local agent, read-only)
        phone browser ── https://<machine>.<tailnet>.ts.net/  (page served by any agent)
 ```
 
-- **Agent** (`spyhop agent`): one Rust binary per OS instance. crowpc runs two: one on Windows
+- **Agent** (`treile agent`): one Rust binary per OS instance. crowpc runs two: one on Windows
   (windows, scheduled tasks, game detection) and one in WSL (systemd, journal, Docker), because
   neither side can do the other's job well (§6, §8). Each reads the same `fleet.toml`, knows its
   peers, and answers for itself plus a fan-out view of the fleet.
@@ -90,7 +90,7 @@ Each with the alternatives considered and why this one.
   failure notifications need. The worker process model is experimental and "workers may be stopped
   at any time" (plugin-authoring.md, Stability), so the worker keeps no state it cannot rebuild from
   one poll. The worker environment withholds tokens and display variables (plugin-authoring.md);
-  Spyhop needs neither.
+  Treile needs neither.
 
 ### D3. Tailscale for transport and identity, no auth of our own
 
@@ -163,17 +163,17 @@ Each with the alternatives considered and why this one.
 ### D7. MCP from the local agent over loopback, read-only
 
 - Chosen: every agent also serves `POST /mcp` (streamable HTTP) on `127.0.0.1:7307`, read-only
-  tools. The plugin contributes `{"name": "spyhop", "url": "http://127.0.0.1:7307/mcp"}`.
+  tools. The plugin contributes `{"name": "treile", "url": "http://127.0.0.1:7307/mcp"}`.
 - Why: `contributes.mcpServers` entries are fixed in the public manifest, with no headers and no
   secrets ([plugin-authoring.md, MCP servers](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-authoring.md#mcp-servers)),
   so a per-user tailnet URL cannot go there. A loopback URL is the same on every host, and the
-  agent Orca launches talks to the Spyhop agent on its own machine, which fans out to the fleet.
-- Alternative kept as fallback: `{"command": "spyhop", "args": ["mcp"]}`, a stdio server from the
-  same binary (needs `spyhop` on the agent host's PATH), or the person adds the server by hand in
+  agent Orca launches talks to the Treile agent on its own machine, which fans out to the fleet.
+- Alternative kept as fallback: `{"command": "treile", "args": ["mcp"]}`, a stdio server from the
+  same binary (needs `treile` on the agent host's PATH), or the person adds the server by hand in
   Orca's Settings → MCP servers, which needs no plugin. Verified 2026-12-02: the manifest in §12,
   with this `http://127.0.0.1` URL, passes `orca plugin validate` (1.4.282); Orca's `BotToolUrl`
   accepts any http(s) URL without credentials. Built in plan task 9: tools `fleet_status`,
-  `unit_status`, `unit_logs`, with `spyhop mcp` the stdio form of the same tools.
+  `unit_status`, `unit_logs`, with `treile mcp` the stdio form of the same tools.
   **UNVERIFIED**: that agents actually connect to it,
   and whether a contribution reaches agents on a remote Orca server host (docs: "on each host where
   the plugin is installed and enabled"). Q4.
@@ -190,10 +190,10 @@ Each with the alternatives considered and why this one.
   instance; the agent picks its own by `--machine` or by host name among the machines of its own
   OS (a WSL distro reports the Windows computer name: crowpc-dev's is `CrowPC`, verified
   2026-12-02, so the name alone is ambiguous). The file is read from `--config`, else
-  `$SPYHOP_CONFIG`, else `/etc/spyhop/fleet.toml` (Linux),
-  `~/Library/Application Support/Spyhop/fleet.toml` (macOS, a per-user LaunchAgent, since after
-  v0.1.0) or `%ProgramData%\Spyhop\fleet.toml` (Windows). Copied to each machine (dotfiles,
-  `scp`, or the KB repo); `spyhop check` validates it.
+  `$TREILE_CONFIG`, else `/etc/treile/fleet.toml` (Linux),
+  `~/Library/Application Support/Treile/fleet.toml` (macOS, a per-user LaunchAgent, since after
+  v0.1.0) or `%ProgramData%\Treile\fleet.toml` (Windows). Copied to each machine (dotfiles,
+  `scp`, or the KB repo); `treile check` validates it.
 - Alternatives: per-machine files (peers would drift); config pushed by a hub (needs a hub).
 
 ## 4. Config: `fleet.toml`
@@ -300,7 +300,7 @@ Rules:
   phone could cut the connection that is restarting them.
 - Globs are systemd's own `ListUnitsByPatterns` patterns, so listing matches like `systemctl`.
   A unit name a caller sends (log, and later control, requests) is checked before anything is
-  spawned or called, with the same `fnmatch(3)` semantics reimplemented in `spyhop-core`
+  spawned or called, with the same `fnmatch(3)` semantics reimplemented in `treile-core`
   (`allowlist.rs`; systemd matches with `fnmatch(pattern, name, 0)`).
   Windows task names are exact.
 
@@ -379,10 +379,10 @@ present, must be the host of the machine's `url` (with or without `:443`) and `H
 
 - Process model: runs **in the owner's interactive session**, launched by a scheduled task
   "At log on" for that user with an Interactive logon, through `conhost.exe --headless` (no
-  window). That is the one way Spyhop starts anything on Windows, and it starts only the fixed
-  `spyhop agent`; there is no endpoint that runs commands in the session (§10, no exec).
+  window). That is the one way Treile starts anything on Windows, and it starts only the fixed
+  `treile agent`; there is no endpoint that runs commands in the session (§10, no exec).
   Verified 2026-12-02 on crowpc: a one-shot probe started this way read the real displays
-  (DISPLAY1 2560x1440 primary, DISPLAY2 1920x1080 at 2560,0). `spyhop displays` lists displays
+  (DISPLAY1 2560x1440 primary, DISPLAY2 1920x1080 at 2560,0). `treile displays` lists displays
   as Windows numbers them (number, primary, bounds, work area, scale) so rules are written
   without guessing; it and the agent detect session 0 or a hidden window station and say so
   instead of reporting the fake display. Not a Windows service: services live in session 0,
@@ -426,7 +426,7 @@ present, must be the host of the machine's `url` (with or without `:443`) and `H
   moved between desktops but not restored. The agent never activates a window, never switches the
   current desktop, and records the foreground window before and after each move in debug logs so a
   focus steal is visible.
-- Probe first (plan task 7): the agent runs `spyhop desktops-probe` in a child process before
+- Probe first (plan task 7): the agent runs `treile desktops-probe` in a child process before
   it calls winvd itself, because a wrong vtable on an unknown build may crash rather than fail.
   `rect = "maximized"` on Windows fills the monitor's work area instead of entering the maximized
   state, since `SW_MAXIMIZE` activates the window. Scheduled tasks are listed among the units as
@@ -491,9 +491,9 @@ it is done:
   devices, including coding agents on crowpc-dev (D3). v1 accepts this because the mutations are
   few, allowlisted and reversible (start/stop/restart `control` units, run/end `control` tasks,
   game mode, apply window rules). Narrowing it is Q9.
-- **Two listeners.** Tailnet listener: on Linux a Unix socket `/run/spyhop/tailnet.sock` owned by
-  root, mode 0600 (systemd `RuntimeDirectory=spyhop`), proxied by
-  `tailscale serve --bg unix:/run/spyhop/tailnet.sock` (syntax verified, 1.104), so a local process
+- **Two listeners.** Tailnet listener: on Linux a Unix socket `/run/treile/tailnet.sock` owned by
+  root, mode 0600 (systemd `RuntimeDirectory=treile`), proxied by
+  `tailscale serve --bg unix:/run/treile/tailnet.sock` (syntax verified, 1.104), so a local process
   cannot hand-write identity headers. On Windows, `127.0.0.1:<port+1>`, where any local process can
   (Q5); macOS likewise unless its Tailscale build serves Unix sockets (**UNVERIFIED** for the App
   Store build). Whether serve stamps the owner's identity on a request from the node to itself
@@ -512,7 +512,7 @@ it is done:
   `journalctl` is spawned with a fixed argv and the unit name after validation.
 - **Bind**: addresses are fixed in code (loopback or the Unix socket); the config sets only the
   port, so there is no way to ask for `0.0.0.0`.
-- **Secrets**: none in Spyhop. The plugin stores only the seed URL setting.
+- **Secrets**: none in Treile. The plugin stores only the seed URL setting.
 - **Plugin**: capabilities `settings:own`, `storage:own`, `notifications:show`; no `secrets:own`,
   `terminal:*`, `agent:launch` or `workspace:write`.
 
@@ -531,27 +531,27 @@ it is done:
 {
   "manifestVersion": 2,
   "execution": "trusted-worker",
-  "id": "spyhop",
-  "name": "Spyhop",
+  "id": "treile",
+  "name": "Treile",
   "version": "0.1.0",
   "license": "MIT",
-  "repository": "https://github.com/crow-rojas/spyhop",
+  "repository": "https://github.com/crow-rojas/treile",
   "engines": { "orca": ">=1.4.276" },
   "pluginApi": 1,
   "main": "worker/main.ts",
   "contributes": {
-    "panels": [{ "id": "fleet", "title": "Spyhop", "icon": "activity", "entry": "src/panel.tsx", "ui": "components" }],
-    "statusBarItems": [{ "id": "fleet", "text": "Fleet", "icon": "activity", "tone": "neutral", "command": "spyhop.refresh" }],
+    "panels": [{ "id": "fleet", "title": "Treile", "icon": "activity", "entry": "src/panel.tsx", "ui": "components" }],
+    "statusBarItems": [{ "id": "fleet", "text": "Fleet", "icon": "activity", "tone": "neutral", "command": "treile.refresh" }],
     "commands": [
-      { "id": "spyhop.gameMode.toggle", "title": "Spyhop: toggle game mode" },
-      { "id": "spyhop.gameMode.auto", "title": "Spyhop: game mode automatic" },
-      { "id": "spyhop.refresh", "title": "Spyhop: refresh fleet" }
+      { "id": "treile.gameMode.toggle", "title": "Treile: toggle game mode" },
+      { "id": "treile.gameMode.auto", "title": "Treile: game mode automatic" },
+      { "id": "treile.refresh", "title": "Treile: refresh fleet" }
     ],
     "settings": [
       { "key": "seedUrl", "title": "Agent URL", "type": "string", "placeholder": "https://machine.tailnet.ts.net" },
       { "key": "pollSeconds", "title": "Poll interval (s)", "type": "integer", "default": 15, "minimum": 5 }
     ],
-    "mcpServers": [{ "name": "spyhop", "url": "http://127.0.0.1:7307/mcp" }]
+    "mcpServers": [{ "name": "treile", "url": "http://127.0.0.1:7307/mcp" }]
   },
   "capabilities": [{ "kind": "settings:own" }, { "kind": "storage:own" }, { "kind": "notifications:show" }]
 }
@@ -560,11 +560,11 @@ it is done:
 - This is the v1 target manifest; each plan task adds only what it uses (plan task 3). It passes
   `orca plugin validate` on 1.4.282 (verified 2026-12-02). `id` avoids the reserved
   `constructor`/`prototype` and the official-catalog-only `orca-` prefix.
-- `publisher` left out: Orca derives it from the repository owner (`crow-rojas.spyhop`); needs
+- `publisher` left out: Orca derives it from the repository owner (`crow-rojas.treile`); needs
   `engines.orca >= 1.4.246` (plugin-manifest.md); the panel's `Tabs`, `Table`, `CodeView` and
   `Callout` are components catalog 2, since 1.4.247. `mcpServers` needs 1.4.276; the local Orca is
   1.4.282.
-- The status bar item runs `spyhop.refresh`, not the game-mode toggle: a stray click on a traffic
+- The status bar item runs `treile.refresh`, not the game-mode toggle: a stray click on a traffic
   light should not pause the fleet. Opening the panel is not a built-in command `action`.
 - Restart and log views are panel buttons calling worker handlers (`unit.restart`, `unit.logs`);
   palette commands take no arguments, so per-unit commands would mean one per unit.
@@ -598,7 +598,7 @@ with an MIT project.
 | axum | 0.8.9 | MIT | HTTP (`ws` feature exists, for later push) |
 | serde / toml | 1.0.229 / 1.2.3 | MIT/Apache-2.0 | `fleet.toml`, API types |
 | serde_json | 1.0.154 | MIT/Apache-2.0 | `journalctl -o json` lines |
-| tracing / tracing-subscriber | 0.1.44 / 0.3.23 | MIT | agent logs (`SPYHOP_LOG` filter) |
+| tracing / tracing-subscriber | 0.1.44 / 0.3.23 | MIT | agent logs (`TREILE_LOG` filter) |
 | rustix | 1.1.6 | MIT/Apache-2.0 | `geteuid`, `CLOCK_MONOTONIC` (already pulled in by zbus) |
 | tower / http-body-util | 0.5.3 / 0.1.5 | MIT | tests only (`oneshot` on the router) |
 | zbus | 6.6.0 | MIT | D-Bus |
@@ -629,7 +629,7 @@ unrelated placeholder): a pushed tag builds a GitHub
 Release with archives plus shell and PowerShell installers
 ([dist book](https://github.com/axodotdev/cargo-dist/blob/main/book/src/installers/index.md)). It
 does not install services: the systemd unit, the Windows logon task and the macOS LaunchAgent ship
-as files plus `spyhop install-service` (prints or writes them; never runs elevated by itself).
+as files plus `treile install-service` (prints or writes them; never runs elevated by itself).
 CI: GitHub Actions on Linux, Windows and macOS runners (`fmt`, `clippy -D warnings`, `test`),
 native builds, and on Linux the plugin checks (`plugin validate`, `plugin test`, `plugin check`)
 with the Orca CLI from the desktop `orca-ide_<v>_amd64.deb`, unpacked with `dpkg-deb -x` and run
@@ -638,7 +638,7 @@ the plugin test runtime and typings (verified 2026-12-02, plan task 3).
 
 ## 14. Research notes and credits
 
-What Spyhop copies, from where. Code is our own; approaches are credited in `CREDITS.md` too.
+What Treile copies, from where. Code is our own; approaches are credited in `CREDITS.md` too.
 
 - **Beszel** (MIT, [henrygd/beszel](https://github.com/henrygd/beszel)). Copied: units listed with
   `ListUnitsByPatterns` and a check that systemd answers on the bus before using it
@@ -649,13 +649,13 @@ What Spyhop copies, from where. Code is our own; approaches are credited in `CRE
   `DOCKER_HOST` honoured and a Podman fallback (`agent/docker.go`), alert thresholds with a
   minimum duration (`internal/alerts/alerts_system.go`) for the traffic light. Not copied: its
   hub/agent protocol (SSH keys or WebSocket with token and signature, CBOR): Tailscale replaces it.
-  Beszel's agent is read-only and system-bus only (verified 2026-12-02); Spyhop adds allowlisted
+  Beszel's agent is read-only and system-bus only (verified 2026-12-02); Treile adds allowlisted
   control and the user manager. Its log read omits `--system` on purpose so user journals are
   included (`agent/systemd.go`).
 - **Cockpit** (LGPL-2.1-or-later, [cockpit-project/cockpit](https://github.com/cockpit-project/cockpit)).
   Approach only, no code: logs through `journalctl -q --output=json [--follow]` with `--cursor=` /
   `--after=` (an abbreviation of `--after-cursor`) (`pkg/lib/journal.js`), resuming after a
-  reconnect. Spyhop resumes with `--after-cursor` so the last line is not repeated.
+  reconnect. Treile resumes with `--after-cursor` so the last line is not repeated.
 - **VirtualDesktopAccessor** (MIT, [Ciantic/VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor))
   and its Rust crate `winvd`. Declares "at least 24H2 26100.2605, tested with 25H2 26200.8117";
   GUIDs are hard-coded per release, with no build detection
@@ -677,7 +677,7 @@ What Spyhop copies, from where. Code is our own; approaches are credited in `CRE
 - **Full-screen detection**: Chromium combines `SHQueryUserNotificationState` with "the foreground
   window's rect equals its monitor's rect"
   ([fullscreen_win.cc](https://chromium.googlesource.com/chromium/src.git/+/57504b7decf3eeae3a508ad83c28ddb7ffdc68a8/ui/base/fullscreen_win.cc));
-  Spyhop does the same, excluding the shell and desktop windows. Windows sends no event when full
+  Treile does the same, excluding the shell and desktop windows. Windows sends no event when full
   screen starts, so it polls (every 2 s). Raymond Chen on why the shell's heuristics misfire:
   [The Old New Thing](https://devblogs.microsoft.com/oldnewthing/20250522-00/?p=111211).
   That borderless-windowed games skip `QUNS_RUNNING_D3D_FULL_SCREEN` is **UNVERIFIED**; the rect
@@ -685,7 +685,7 @@ What Spyhop copies, from where. Code is our own; approaches are credited in `CRE
 - **Focus rules**: only the foreground process, a process it started, the one that got the last
   input, or after the lock timeout may set the foreground; otherwise the taskbar flashes
   ([SetForegroundWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow)).
-  Spyhop never asks.
+  Treile never asks.
 - **EWMH** `_NET_WM_DESKTOP` client message to the root window
   ([wm-spec 1.5](https://specifications.freedesktop.org/wm-spec/1.5/ar01s05.html)).
 - **KWin**: `org.kde.kwin.Scripting.loadScript(path, pluginName)` then `start()`
@@ -699,7 +699,7 @@ What Spyhop copies, from where. Code is our own; approaches are credited in `CRE
   Lua syntax documented as "not guaranteed to be stable"
   ([wiki](https://github.com/hyprwm/hyprland-wiki/blob/main/content/configuring/core/dispatchers.md));
   whether `movetoworkspacesilent` still works is **UNVERIFIED**, which is why it waits. The
-  `hyprland` crate is GPL-3.0+, so Spyhop would speak the socket itself. Sway:
+  `hyprland` crate is GPL-3.0+, so Treile would speak the socket itself. Sway:
   `$SWAYSOCK`, `[con_id=N] move container to workspace X`
   ([sway-ipc(7)](https://github.com/swaywm/sway/blob/master/sway/sway-ipc.7.scd)).
 - **GNOME**: `Eval` locked behind unsafe mode since GNOME 41
@@ -739,13 +739,13 @@ What Spyhop copies, from where. Code is our own; approaches are credited in `CRE
 ## 16. Open questions for the owner
 
 - Q1. Which games should be in `games`, and should game mode also pause the Orca workers'
-  Claude sessions on crowpc (Spyhop cannot today; it can only stop timers/tasks and tell agents via
+  Claude sessions on crowpc (Treile cannot today; it can only stop timers/tasks and tell agents via
   MCP)?
 - Q2. Should game mode freeze running scrapes (resume later) or stop them (lose the session)?
 - Q3. Are any fleet nodes tagged in Tailscale ACLs? Tagged nodes get no identity headers, which
   breaks peer calls.
 - Q4. Does Orca accept an `http://127.0.0.1` MCP URL and offer it to agents on the remote Orca
-  server (crowpc-dev runs `orca-serve`)? If not, the stdio fallback needs `spyhop` on PATH there.
+  server (crowpc-dev runs `orca-serve`)? If not, the stdio fallback needs `treile` on PATH there.
 - Q5. Is local header forgery on the Windows agent acceptable for v1 (limited to `control` tasks,
   game mode and window rules)? Recommendation: yes. `whois` (crate `tailscale-localapi`, plus a
   listener on the tailnet IP that refuses the node's own address) would cost a listener and a
@@ -757,7 +757,7 @@ What Spyhop copies, from where. Code is our own; approaches are credited in `CRE
   the WSL agent through the Windows node?
 - Q9. Who may mutate? Today: any process on any device of an `allow` login. To keep coding-agent
   hosts (crowpc-dev, the office tower) read-only, grant an app capability
-  (`crow-rojas.github.io/spyhop` or similar, `{"control": true}`) only from the phone, the Mac and
+  (`crow-rojas.github.io/treile` or similar, `{"control": true}`) only from the phone, the Mac and
   crowpc (game mode) in the tailnet ACL, and have serve forward it with `--accept-app-caps`. Small
   code (parse one JSON header), but it needs an ACL edit and Tailscale ≥ 1.92 on every node. v1 or
   later?

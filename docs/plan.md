@@ -1,4 +1,4 @@
-# Spyhop: implementation plan
+# Treile: implementation plan
 
 Ordered by dependency and risk, no dates. Each task ships on its own: it merges to `main` with
 green CI and leaves the project usable at that level. The design is in [spec.md](spec.md); section
@@ -11,11 +11,11 @@ the worked-example fleet (crowpc, crowpc-dev, the Mac) and the result noted in t
 ```
 Cargo.toml                 workspace
 crates/
-  spyhop-core/             config (fleet.toml), API types (serde), unit allowlist, no OS code
-  spyhop-linux/            systemd over zbus, journal, X11/KWin window backends
-  spyhop-windows/          virtual desktops, window placement, game detection, scheduled tasks
-  spyhop-macos/            metrics only at first (§ Non-goals)
-  spyhop/                  the binary: `spyhop agent`, `spyhop mcp`, `spyhop check`
+  treile-core/             config (fleet.toml), API types (serde), unit allowlist, no OS code
+  treile-linux/            systemd over zbus, journal, X11/KWin window backends
+  treile-windows/          virtual desktops, window placement, game detection, scheduled tasks
+  treile-macos/            metrics only at first (§ Non-goals)
+  treile/                  the binary: `treile agent`, `treile mcp`, `treile check`
                            axum server, MCP, phone page, peer client
 plugin/                    the Orca plugin (orca-plugin.json, worker/, src/ panel)
 web/                       the phone page (one HTML file, embedded with include_str!)
@@ -29,7 +29,7 @@ Linux never builds windows-rs.
 
 ## 0. Skeleton and CI
 
-- Cargo workspace with the crates above as empty libs and the `spyhop` binary printing its
+- Cargo workspace with the crates above as empty libs and the `treile` binary printing its
   version; `rust-toolchain.toml` pinning stable; MIT headers; `CREDITS.md` started.
 - `.github/workflows/ci.yml`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test` and `cargo build --release` on `ubuntu-latest`, `windows-latest` and
@@ -43,43 +43,43 @@ Linux never builds windows-rs.
 - Exit: CI green on all three OSes with an empty workspace.
 - Test: the workflow itself.
 
-## 1. fleet.toml and `spyhop check`
+## 1. fleet.toml and `treile check`
 
-- `spyhop-core::config`: serde structs for §4, `deny_unknown_fields`, defaults, validation
+- `treile-core::config`: serde structs for §4, `deny_unknown_fields`, defaults, validation
   (unknown machine in `peers` or `detect_on`, a `user:` unit without `systemd.user`, a section that
   does not fit the machine's `os`, a window rule with no matcher, an invalid `title` regex).
-- `spyhop check [--config <path>] [--machine <name>]` loads the file, prints the resolved section
+- `treile check [--config <path>] [--machine <name>]` loads the file, prints the resolved section
   for this machine (picked by `--machine`, else by host name among the machines of the running OS,
   spec §4) and exits non-zero on errors. Added while building it: an optional per-machine
   `hostname`, because a WSL distro reports the Windows computer name.
 - `examples/fleet.toml` is the crowpc/crowpc-dev/mac example from the spec (a test keeps the two
-  equal); CI runs `spyhop check --machine <m>` on it for every machine, on every OS.
+  equal); CI runs `treile check --machine <m>` on it for every machine, on every OS.
 - Exit: the example parses; every validation rule has a failing fixture.
-- Test: unit tests with fixtures in `crates/spyhop-core/tests/`.
+- Test: unit tests with fixtures in `crates/treile-core/tests/`.
 
 ## 2. Thinnest slice: Linux/WSL agent serves units and journal
 
 The highest-value, lowest-risk path end to end: one machine, read-only.
 
-- `spyhop-linux::systemd`: `zbus_systemd` proxies (`systemd1`, `zbus-async-tokio`) for the system
+- `treile-linux::systemd`: `zbus_systemd` proxies (`systemd1`, `zbus-async-tokio`) for the system
   manager and, through a `systemd-stdio-bridge` running as `systemd.user`, the user manager (§6;
   root cannot open the user bus directly). `ListUnitsByPatterns` for the `watch` globs; properties
   ActiveState, SubState, Result, ExecMainStatus, `NextElapseUSecRealtime`/`LastTriggerUSec` for
   timers. Read per request, cached 2 s; no push yet.
-- `spyhop-linux::journal`: `journalctl -q -o json --unit=<u> -n N` (system units) or
+- `treile-linux::journal`: `journalctl -q -o json --unit=<u> -n N` (system units) or
   `journalctl -q -o json _SYSTEMD_USER_UNIT=<u> _UID=<uid> -n N` (`user:` units; root's
   `--user-unit` finds nothing, §6), spawned with a fixed argv (no shell), parsed line by line
   (Cockpit's approach, §14). Units outside `watch` are refused before spawning.
-- `spyhop` binary: `spyhop agent` with axum on the two listeners of §10 (tailnet: Unix socket
-  `/run/spyhop/tailnet.sock`, root-only; local: `127.0.0.1:7307`, read-only); `GET /api/v1/health`,
+- `treile` binary: `treile agent` with axum on the two listeners of §10 (tailnet: Unix socket
+  `/run/treile/tailnet.sock`, root-only; local: `127.0.0.1:7307`, read-only); `GET /api/v1/health`,
   `GET /api/v1/machine`, `GET /api/v1/fleet` (only itself until task 4),
   `GET /api/v1/units/{unit}/logs?lines=`; the identity middleware on the tailnet listener
   requiring `Tailscale-User-Login` in `[auth].allow`; the `Host` check on both.
-- Install doc: a systemd system unit (`RuntimeDirectory=spyhop`) and
-  `sudo tailscale serve --bg unix:/run/spyhop/tailnet.sock` (syntax from `tailscale serve --help`,
-  1.104). Done as `docs/install-linux.md` and `packaging/linux/spyhop.service`.
+- Install doc: a systemd system unit (`RuntimeDirectory=treile`) and
+  `sudo tailscale serve --bg unix:/run/treile/tailnet.sock` (syntax from `tailscale serve --help`,
+  1.104). Done as `docs/install-linux.md` and `packaging/linux/treile.service`.
 - Built 2026-12-02. The tailnet socket lives in `$RUNTIME_DIRECTORY` (set by systemd), else
-  `/run/spyhop`, so it can be run by hand for testing with no other change. Checked by hand on
+  `/run/treile`, so it can be run by hand for testing with no other change. Checked by hand on
   crowpc-dev running as the user (not root): every watched unit listed, including the `user:`
   units through the bridge; log reads for `mercado-chileautos.service` and `user:ci-node.service`;
   421 for `Host: evil.example`, 403 for a foreign `Origin`, 404 for `POST .../restart` on the local
@@ -129,7 +129,7 @@ The highest-value, lowest-risk path end to end: one machine, read-only.
   (nothing installed) and runs `opt/Orca/resources/bin/orca-ide`, Electron in Node mode, which
   runs all three headless (verified on crowpc-dev with an empty environment).
 - Built 2026-12-02: validate, test (10 tests) and check (3 scenarios) pass headless; tsc is clean
-  against `orca plugin types`; `src/live.test.tsx` (runs with `SPYHOP_LIVE_URL`) passed against
+  against `orca plugin types`; `src/live.test.tsx` (runs with `TREILE_LIVE_URL`) passed against
   the task 2 agent run by hand on crowpc-dev: 22 units, logs of `user:ci-node.service` through the
   worker into the panel. `dev watch` and `shot` need the desktop app: they run on the Mac once the
   agent is published (steps in `plugin/README.md`).
@@ -179,7 +179,7 @@ The first slice ends here: one Linux machine, its units and logs, in an Orca pan
   serve), and a polkit refusal is 403 with systemd's reason. The worker posts to the machine's own
   `url`, never the seed (which may be the read-only loopback listener). Checked by hand on
   crowpc-dev, running the agent as the user with transient user units
-  (`systemd-run --user --unit=spyhop-test-*`, removed after) over the tailnet socket with a test
+  (`systemd-run --user --unit=treile-test-*`, removed after) over the tailnet socket with a test
   login: restart answered `done` in 30 ms with a new main PID; stop of a service and of a timer
   worked; a watched unit outside `control` got 403; a foreign `Origin` 403; the local port 404.
   Plugin: `orca plugin test` (24 tests), `check` and `validate` pass with the 1.4.282 desktop
@@ -188,11 +188,11 @@ The first slice ends here: one Linux machine, its units and logs, in an Orca pan
 
 ## 6. Status bar and notifications
 
-- `contributes.statusBarItems`: one item, `Fleet`, whose `command` is `spyhop.refresh`; the worker
+- `contributes.statusBarItems`: one item, `Fleet`, whose `command` is `treile.refresh`; the worker
   (kept running because the plugin has `main` and status bar items) sets `tone` success/warning/
   danger from the fleet: danger when a watched unit is `failed` or a machine is unreachable,
   warning when a timer missed its last run or game mode is on, success otherwise. Tooltip lists
-  the reasons. Adds `spyhop.refresh`, `notifications:show`, `storage:own`; `engines.orca` ≥ 1.4.248.
+  the reasons. Adds `treile.refresh`, `notifications:show`, `storage:own`; `engines.orca` ≥ 1.4.248.
 - `notifications.show` once per transition to failed/unreachable, with a cooldown kept in
   `storage`.
 - Exit: stopping a watched unit on crowpc-dev turns the item red and shows one notification.
@@ -214,12 +214,12 @@ The first slice ends here: one Linux machine, its units and logs, in an Orca pan
 Window placement is the riskiest part (undocumented COM, §15); it comes before game mode
 because game mode reuses the Windows agent's process model.
 
-- Process model (§7): `spyhop agent` runs in the owner's interactive session, started by a
+- Process model (§7): `treile agent` runs in the owner's interactive session, started by a
   scheduled task "At log on" of that user (not a Windows service: session 0 sees no desktops or
   windows). Tailscale for Windows serves it.
-- `spyhop-windows::tasks`: Task Scheduler COM (`ITaskService`) for the tasks listed in `watch`
+- `treile-windows::tasks`: Task Scheduler COM (`ITaskService`) for the tasks listed in `watch`
   (state, last run, last result, next run); `run`/`end` only for tasks in `control`.
-- `spyhop-windows::desktops`: one trait `VirtualDesktops { count, current, window_desktop,
+- `treile-windows::desktops`: one trait `VirtualDesktops { count, current, window_desktop,
   move_window }` with two impls: `winvd` (undocumented `IVirtualDesktopManagerInternal`, all
   features: `get_desktop_count`, `get_current_desktop`, `get_desktop_by_window`,
   `move_window_to_desktop`) and the documented `IVirtualDesktopManager` (read
@@ -227,7 +227,7 @@ because game mode reuses the Windows agent's process model.
   start the agent probes `winvd`; if the build is unsupported it falls back to read-only
   (and the next step is a VD.ahk-style IID table keyed by build, spec §14), reports
   `window_rules: "degraded"` and keeps monitor placement working.
-- `spyhop-windows::windows`: enumerate top-level windows, match rules (§8) by window
+- `treile-windows::windows`: enumerate top-level windows, match rules (§8) by window
   title regex, executable and, if verified, per-window AppUserModelID; move to the rule's
   desktop and monitor with `SetWindowPos(..., SWP_NOACTIVATE | SWP_NOZORDER)`; never
   `SetForegroundWindow`. Triggered by `SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_NAMECHANGE)`
@@ -240,11 +240,11 @@ because game mode reuses the Windows agent's process model.
 - Test: rule matching is pure and unit-tested; a manual script on crowpc logs the foreground
   window before and after each move. Record the result of the 26300 probe and of the
   AppUserModelID check (spec §8) in the PR.
-- Built 2026-12-02 as code only (`crates/spyhop-windows`), with nothing run on crowpc's Windows
+- Built 2026-12-02 as code only (`crates/treile-windows`), with nothing run on crowpc's Windows
   side. Scheduled tasks are listed among the units as `manager: "task"`, so the panel, status bar
   and MCP show them; run and end go through `POST /api/v1/tasks/{task}/{run,end}`. Window rules
-  use the shared engine (`spyhop-core::windows`). winvd is used only after
-  `spyhop desktops-probe` succeeded in a child process, so a crash on an unknown build (26300) is
+  use the shared engine (`treile-core::windows`). winvd is used only after
+  `treile desktops-probe` succeeded in a child process, so a crash on an unknown build (26300) is
   the child's, and the agent says `virtual_desktops: degraded`. The documented
   `IVirtualDesktopManager` gives a desktop GUID with no index, so the fallback is read-only with
   desktops unknown rather than a second implementation. `rect = "maximized"` fills the work area,
@@ -254,10 +254,10 @@ because game mode reuses the Windows agent's process model.
   read, run (`exit-code 3`, failed), ended and deleted; and the desktop probe answers or fails
   without hanging. The AppUserModelID check was done on 2026-12-03 (rules match `aumid`, spec §8). Left: the live
   check on crowpc with the CTO (`docs/install-windows.md`).
-- Added 2026-12-02: `spyhop displays` (Windows and X11) lists displays as the OS numbers them, and
+- Added 2026-12-02: `treile displays` (Windows and X11) lists displays as the OS numbers them, and
   refuses from session 0 / a hidden window station instead of printing the fake 1024x768; the
   agent warns and runs window rules degraded there. The "owner's session, no window" pattern
-  (Interactive scheduled task + `conhost --headless`) is documented as the only way Spyhop starts
+  (Interactive scheduled task + `conhost --headless`) is documented as the only way Treile starts
   things on Windows, verified on crowpc by a one-shot display probe.
 
 ## 8. Game mode
@@ -271,7 +271,7 @@ because game mode reuses the Windows agent's process model.
   remembering what it changed in a state file so `off` restores exactly that, after a crash too.
   The peer pause is a lease renewed every 60 s and released after 5 minutes of silence (spec §9).
 - `GET /api/v1/game-mode`, `POST /api/v1/game-mode {on|off|auto}`; plugin commands
-  `spyhop.gameMode.toggle` and `spyhop.gameMode.auto` call it (added here, not earlier, so no
+  `treile.gameMode.toggle` and `treile.gameMode.auto` call it (added here, not earlier, so no
   command exists that does nothing); the status bar shows warning.
 - Exit: starting a full-screen game on crowpc pauses the `mercado-*` timers in WSL within 15 s,
   and quitting restores them; killing the WSL agent mid-game and restarting it restores too;
@@ -281,22 +281,22 @@ because game mode reuses the Windows agent's process model.
 
 ## 9. MCP server for agents
 
-- `spyhop mcp` (stdio) and `POST /mcp` (streamable HTTP on loopback) with `rmcp`, read-only tools:
+- `treile mcp` (stdio) and `POST /mcp` (streamable HTTP on loopback) with `rmcp`, read-only tools:
   `fleet_status`, `unit_status`, `unit_logs` (bounded lines), `game_mode`, `window_rules`.
-- Plugin manifest adds `contributes.mcpServers: [{ "name": "spyhop", "url":
+- Plugin manifest adds `contributes.mcpServers: [{ "name": "treile", "url":
   "http://127.0.0.1:7307/mcp" }]` (D7), raising `engines.orca` to `>=1.4.276`.
 - Exit: a Claude Code agent launched by Orca on crowpc-dev answers "is game mode on and which
   mercado timers failed today?" from the tools. If the plugin's server does not reach agents on
   the remote Orca server (spec Q4), the PR records that and the README documents adding it by hand.
 - Test: rmcp in-process client tests per tool, and a request with a foreign `Origin` refused;
   manual check above.
-- Built 2026-12-02 (`crates/spyhop/src/mcp.rs`) with three tools: `fleet_status`,
+- Built 2026-12-02 (`crates/treile/src/mcp.rs`) with three tools: `fleet_status`,
   `unit_status` (filter by `machine`, glob `pattern`, `failed_only`) and `unit_logs` (default 50
   lines, at most 500, each cut to 2000 characters). All carry `readOnlyHint`. `game_mode` and
   `window_rules` are fields of `fleet_status` that stay `null` ("unknown", not "off") until tasks
   7 and 8 add their tools. `/mcp` is on the loopback router only, behind the listener's
   `Host`/`Origin` guard (rmcp's own loopback `Host` check stays on), and reads the agent
-  in-process. `spyhop mcp` (stdio) reads the local agent's `127.0.0.1:<port>` API; it takes the
+  in-process. `treile mcp` (stdio) reads the local agent's `127.0.0.1:<port>` API; it takes the
   port from `--port`, else `[auth].port`, else 7307. A peer's logs come from that peer's serve URL,
   as the fan-out does. Checked by hand on crowpc-dev against the agent run as the user: stdio
   handshake, `tools/list`, the `mercado-*.timer` units with their last run, `fleet_status`, and
@@ -307,17 +307,17 @@ because game mode reuses the Windows agent's process model.
 
 ## 10. Linux window backends
 
-- `spyhop-linux::x11`: x11rb, EWMH `_NET_WM_DESKTOP` client message to the root window,
+- `treile-linux::x11`: x11rb, EWMH `_NET_WM_DESKTOP` client message to the root window,
   `_NET_CLIENT_LIST` to enumerate, `WM_CLASS`/`_NET_WM_NAME` to match; no `_NET_ACTIVE_WINDOW`.
-- `spyhop-linux::kwin`: load a generated KWin script over D-Bus (`org.kde.kwin.Scripting`) that
+- `treile-linux::kwin`: load a generated KWin script over D-Bus (`org.kde.kwin.Scripting`) that
   moves matching windows to a desktop and output without activating them (Plasma 6).
 - Backend picked from `[machines.x.windows].backend` (`auto` reads `XDG_CURRENT_DESKTOP`).
 - Exit: on the office tower, the agent Chrome lands on desktop 2 without focus change.
 - Test: rule matching shared with task 7; manual check per backend.
-- Built 2026-12-02. The shared rule engine is `spyhop-core::windows` (first rule wins, all
+- Built 2026-12-02. The shared rule engine is `treile-core::windows` (first rule wins, all
   matchers must match, the active window is never in the plan; task 7 reuses it). The X11 backend
-  is `spyhop-linux::x11`, KWin `spyhop-linux::kwin`, and the session and backend choice
-  `spyhop-linux::desktop`. The agent runs a pass every 5 s and reports `window_rules` in health.
+  is `treile-linux::x11`, KWin `treile-linux::kwin`, and the session and backend choice
+  `treile-linux::desktop`. The agent runs a pass every 5 s and reports `window_rules` in health.
   Hyprland and Sway stay later, as spec §8 says. With no Linux desktop yet, X11 is tested on Xvfb
   with openbox: in CI (`x11` job) and, by hand on crowpc-dev, on a private Xvfb display unpacked
   in a scratch folder (never WSLg's `:0`). There the agent moved "Agents"/"Extraction" Chrome-like
@@ -348,15 +348,15 @@ because game mode reuses the Windows agent's process model.
 - `dist` (crate `cargo-dist`) for GitHub Releases with archives and shell/PowerShell installers for
   linux-x64, linux-arm64, windows-x64, macOS arm64/x64; `release.yml` generated by `dist init`.
 - Plugin: tag `vX.Y.Z` with the same version in `orca-plugin.json`; add the `orca-plugin` repo
-  topic; check `https://orca.dev/plugins/crow-rojas/spyhop`; `orca plugin release-entry plugin`
+  topic; check `https://orca.dev/plugins/crow-rojas/treile`; `orca plugin release-entry plugin`
   for a community-catalog entry with `source.path: "plugin"` (whether the directory lists a
   plugin outside the repository root is spec Q10). Cover image and screenshots per the manifest
   limits.
-- Exit: `orca plugin install crow-rojas/spyhop` on a clean Orca installs it; a release ships
+- Exit: `orca plugin install crow-rojas/treile` on a clean Orca installs it; a release ships
   binaries for every target.
 - Test: the plugin checks already in CI; installing from the tag on the Mac.
 - Prepared 2026-12-02, not released: `dist-workspace.toml` (five targets on native runners,
-  shell and PowerShell installers into `~/.local/bin`, `CREDITS.md` and `spyhop.service` in each
+  shell and PowerShell installers into `~/.local/bin`, `CREDITS.md` and `treile.service` in each
   archive, actions pinned by commit) and the generated `release.yml`; the workspace version is
   `0.1.0` like the plugin; `docs/release.md` is the checklist; `packaging/orca/catalog-entry.json`
   is the catalog entry without releases (they come from `orca plugin release-entry` at the tag).

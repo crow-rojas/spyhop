@@ -3,11 +3,11 @@
 ## Reporting a vulnerability
 
 Report it privately through GitHub:
-[**Report a vulnerability**](https://github.com/crow-rojas/spyhop/security/advisories/new) (the
+[**Report a vulnerability**](https://github.com/crow-rojas/treile/security/advisories/new) (the
 Security tab of this repository). Only the maintainers can read it. Please do not open a public
 issue, discussion or pull request for a vulnerability.
 
-Include what you found, how to reproduce it, the Spyhop version (`spyhop --version`), the OS,
+Include what you found, how to reproduce it, the Treile version (`treile --version`), the OS,
 and whether the agent runs natively or in WSL2. The maintainers will answer in the advisory,
 agree on a fix and a disclosure date with you, and credit you unless you prefer otherwise.
 
@@ -17,7 +17,7 @@ Only the latest release gets security fixes.
 
 ## Scope
 
-Spyhop's security model is in [docs/spec.md §10](docs/spec.md#10-security). These are in scope:
+Treile's security model is in [docs/spec.md §10](docs/spec.md#10-security). These are in scope:
 
 - the agent's listeners: the read-only loopback listener and its `Host` check; the tailnet
   listener and its trust in `Tailscale-User-Login`, the `[auth].allow` list, the `Host` check

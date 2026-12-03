@@ -6,6 +6,22 @@ All notable changes to Spyhop are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Spyhop is now Treile**, because another Orca community plugin is called Spyhop. Everything
+  changes with the name, so an installed agent has to be moved by hand (the install guides say
+  how):
+  - the binary is `treile`, and the crates are `treile-*`;
+  - the config lives in `/etc/treile/fleet.toml`, `%ProgramData%\Treile\fleet.toml` or
+    `~/Library/Application Support/Treile/fleet.toml`;
+  - the service is `treile.service`, the macOS LaunchAgent `io.github.crow-rojas.treile`, and the
+    Windows task "Treile agent";
+  - the environment variables are `TREILE_*`;
+  - the Orca plugin id is `crow-rojas.treile` (its settings start empty) and the MCP server is
+    named `treile`;
+  - the repository is `crow-rojas/treile`.
+- The icon and logo show a queltehue in place of the whale.
+
 ### Added
 
 - Window rules match `aumid`, a regex on the window's AppUserModelID (Windows). Chrome gives every

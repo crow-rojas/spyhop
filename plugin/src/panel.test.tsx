@@ -8,7 +8,7 @@ import * as panel from './panel'
 
 const SEED = 'https://crowpc-dev.tailnet.ts.net'
 
-function view(machines: SpyhopFleetEntry[], error: string | null = null): SpyhopFleetView {
+function view(machines: TreileFleetEntry[], error: string | null = null): TreileFleetView {
   return { seedUrl: SEED, fetchedAt: Date.now(), error, machines }
 }
 

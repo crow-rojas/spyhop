@@ -7,7 +7,7 @@ import './protocol'
 // Relative to the real clock: the worker judges timers against Date.now().
 const NOW_USEC = Date.now() * 1000
 
-export function unit(name: string, extra: Partial<SpyhopUnit> = {}): SpyhopUnit {
+export function unit(name: string, extra: Partial<TreileUnit> = {}): TreileUnit {
   return {
     name,
     manager: name.startsWith('user:') ? 'user' : 'system',
@@ -22,7 +22,7 @@ export function unit(name: string, extra: Partial<SpyhopUnit> = {}): SpyhopUnit 
   }
 }
 
-export const crowpcDev: SpyhopFleetEntry = {
+export const crowpcDev: TreileFleetEntry = {
   name: 'crowpc-dev',
   url: 'https://crowpc-dev.tailnet.ts.net',
   reachable: true,
@@ -47,7 +47,7 @@ export const crowpcDev: SpyhopFleetEntry = {
 
 export const fleet = { machines: [crowpcDev] }
 
-export const logLines: SpyhopLogLine[] = [
+export const logLines: TreileLogLine[] = [
   { time_usec: NOW_USEC, priority: 6, identifier: 'python3', pid: 4242, message: 'page 1/20: 48 listings', cursor: 's=1' },
   { time_usec: NOW_USEC + 1e6, priority: 3, identifier: 'python3', pid: 4242, message: 'merge failed: no input', cursor: 's=2' }
 ]
@@ -55,7 +55,7 @@ export const logLines: SpyhopLogLine[] = [
 /** A fuller fleet for the panel tests, checks and screenshots: crowpc-dev (WSL) with a failed
  *  service, an overdue timer and idle services; crowpc (Windows) with scheduled tasks; and a
  *  Mac whose agent does not answer. */
-export const demoFleet: SpyhopFleetEntry[] = [
+export const demoFleet: TreileFleetEntry[] = [
   {
     name: 'crowpc-dev',
     url: 'https://crowpc-dev.tailnet.ts.net',
@@ -120,7 +120,7 @@ export const demoFleet: SpyhopFleetEntry[] = [
   { name: 'mac', url: 'https://mac.tailnet.ts.net', reachable: false, error: 'connection refused' }
 ]
 
-export const demoLog: SpyhopLogLine[] = [
+export const demoLog: TreileLogLine[] = [
   { time_usec: NOW_USEC - 1500e6, priority: 6, identifier: 'systemd', message: 'Starting mercado-merge.service - Merge the scraped listings...', cursor: 's=1' },
   { time_usec: NOW_USEC - 1499e6, priority: 6, identifier: 'python3', message: 'loading 8 sources from /var/lib/mercado', cursor: 's=2' },
   { time_usec: NOW_USEC - 1490e6, priority: 4, identifier: 'python3', message: 'source yapo-new is 26 h old', cursor: 's=3' },

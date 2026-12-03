@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Cristóbal Rojas
 
-// The Spyhop worker. It runs on the desktop machine (Orca always starts workers there) and polls
+// The Treile worker. It runs on the desktop machine (Orca always starts workers there) and polls
 // the agent at the `seedUrl` setting over the tailnet: panels cannot reach the network (spec D2).
 // It keeps nothing it cannot rebuild from one poll, because Orca may stop a worker at any time.
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -86,11 +86,11 @@ function describe(error: unknown): string {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  let view: SpyhopFleetView = { seedUrl: null, fetchedAt: null, error: null, machines: [] }
-  let inflight: Promise<SpyhopFleetView> | null = null
+  let view: TreileFleetView = { seedUrl: null, fetchedAt: null, error: null, machines: [] }
+  let inflight: Promise<TreileFleetView> | null = null
   let interval = DEFAULT_POLL_SECONDS
 
-  async function poll(): Promise<SpyhopFleetView> {
+  async function poll(): Promise<TreileFleetView> {
     const seedUrl = normalizeUrl(await orca.settings.get('seedUrl'))
     if (seedUrl === null) {
       view = { seedUrl: null, fetchedAt: null, error: null, machines: [] }
@@ -98,7 +98,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       try {
         const fleet = (await getJson(`${seedUrl}/api/v1/fleet`)) as { machines?: unknown }
         if (!Array.isArray(fleet.machines)) throw new Error('the agent answered without machines')
-        view = { seedUrl, fetchedAt: Date.now(), error: null, machines: fleet.machines as SpyhopFleetEntry[] }
+        view = { seedUrl, fetchedAt: Date.now(), error: null, machines: fleet.machines as TreileFleetEntry[] }
       } catch (error) {
         // Keep the last machines so the panel does not blank on one missed poll.
         const machines = view.seedUrl === seedUrl ? view.machines : []
@@ -114,7 +114,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   /** The status bar item and notifications follow each poll (plan task 6). A failure here is
    *  logged and never fails the poll. */
-  async function reflect(current: SpyhopFleetView): Promise<void> {
+  async function reflect(current: TreileFleetView): Promise<void> {
     const now = Date.now()
     const light = assess(current, now)
     const bar = { id: 'fleet', text: light.text, tone: light.tone, tooltip: light.tooltip }
@@ -139,7 +139,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   /** One poll at a time; callers arriving meanwhile share it. */
-  function pollOnce(): Promise<SpyhopFleetView> {
+  function pollOnce(): Promise<TreileFleetView> {
     inflight ??= poll().finally(() => {
       inflight = null
     })
@@ -162,13 +162,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('fleet.refresh', () => pollOnce())
 
   // The status bar item's command: poll now and say what the light shows.
-  orca.commands.register('spyhop.refresh', async () => {
+  orca.commands.register('treile.refresh', async () => {
     return assess(await pollOnce(), Date.now()).tooltip
   })
 
   /** POSTs a game mode setting to the machine that decides, through its serve URL (changes
    *  exist only on the tailnet listener), then polls again. */
-  async function setGameMode(decide: (current: SpyhopGameMode) => 'on' | 'off' | 'auto'): Promise<string> {
+  async function setGameMode(decide: (current: TreileGameMode) => 'on' | 'off' | 'auto'): Promise<string> {
     const fleet = await pollOnce()
     const detector = fleet.machines.find((m) => m.machine?.game_mode?.role === 'detector')
     const g = detector?.machine?.game_mode
@@ -181,9 +181,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     const base = normalizeUrl(detector.url)
     if (base === null) throw new Error(`machine ${detector.name} has no usable url`)
     const mode = decide(g)
-    let next: SpyhopGameMode
+    let next: TreileGameMode
     try {
-      next = (await postJson(`${base}/api/v1/game-mode`, { mode })) as SpyhopGameMode
+      next = (await postJson(`${base}/api/v1/game-mode`, { mode })) as TreileGameMode
     } catch (error) {
       throw new Error(`Game mode on ${detector.name}: ${describe(error)}`)
     }
@@ -193,8 +193,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     return `Game mode ${next.state}${how}, ${next.paused.length} paused on ${detector.name}.`
   }
 
-  orca.commands.register('spyhop.gameMode.toggle', () => setGameMode((g) => (g.state === 'on' ? 'off' : 'on')))
-  orca.commands.register('spyhop.gameMode.auto', () => setGameMode(() => 'auto'))
+  orca.commands.register('treile.gameMode.toggle', () => setGameMode((g) => (g.state === 'on' ? 'off' : 'on')))
+  orca.commands.register('treile.gameMode.auto', () => setGameMode(() => 'auto'))
 
   /** A restarted worker starts with no fleet while open panels still show one: poll once
    *  before refusing a machine this worker has not seen yet. */
@@ -218,7 +218,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     try {
       return (await getJson(
         `${base}/api/v1/units/${encodeURIComponent(unit)}/logs?lines=${count}`
-      )) as { unit: string; lines: SpyhopLogLine[] }
+      )) as { unit: string; lines: TreileLogLine[] }
     } catch (error) {
       throw Object.assign(new Error(describe(error)), { code: 'unavailable' })
     }
@@ -238,12 +238,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (base === null) {
       throw Object.assign(new Error(`machine ${machine} has no usable url`), { code: 'invalid_params' })
     }
-    let result: SpyhopUnitActionResult
+    let result: TreileUnitActionResult
     try {
       result = (await getJson(`${base}/api/v1/units/${encodeURIComponent(unit)}/restart`, {
         method: 'POST',
         timeoutMs: ACTION_TIMEOUT_MS
-      })) as SpyhopUnitActionResult
+      })) as TreileUnitActionResult
     } catch (error) {
       const text =
         error instanceof Error && error.name === 'TimeoutError'

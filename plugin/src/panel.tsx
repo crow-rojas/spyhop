@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Cristóbal Rojas
 
-// The Spyhop sidebar panel, designed for a 320-400 px right sidebar (docs/panel-design.md):
+// The Treile sidebar panel, designed for a 320-400 px right sidebar (docs/panel-design.md):
 // fleet -> machine -> unit, each a drill-in with a back button. Problems come first everywhere;
 // a service and its timer are one row; logs live in the unit's detail. Panels have no network:
 // everything comes from worker/main.ts over plugin.request.
@@ -58,7 +58,7 @@ const MORE_LOG_LINES = 400
 
 type Nav = { view: 'fleet' } | { view: 'machine'; machine: string } | { view: 'unit'; machine: string; row: string }
 
-const view = atom<SpyhopFleetView | null>(null)
+const view = atom<TreileFleetView | null>(null)
 /** Where the panel is; memory only, so a reopened panel starts at the overview. */
 const nav = atom<Nav>({ view: 'fleet' })
 const wrap = atom('wrap', false, { persist: 'plugin' })
@@ -114,7 +114,7 @@ async function restart(machine: string, rowKey: string, unit: string): Promise<v
   }
 }
 
-export function restartOutcome(r: SpyhopUnitActionResult): string {
+export function restartOutcome(r: TreileUnitActionResult): string {
   if (r.result === undefined) return `Restart of ${r.unit} queued; still running.`
   if (r.result === 'done') return `Restarted ${r.unit}.`
   return `Restart of ${r.unit} ended: ${r.result}.`
@@ -266,7 +266,7 @@ function Dot({ tone }: { tone: 'success' | 'warning' | 'danger' | 'neutral' }) {
   return <Text tone={tone === 'neutral' ? undefined : tone} muted={tone === 'neutral'}>●</Text>
 }
 
-function FleetView({ v }: { v: SpyhopFleetView }) {
+function FleetView({ v }: { v: TreileFleetView }) {
   const now = Date.now()
   const attention = v.machines.flatMap((m) =>
     m.machine ? rows(m.machine.units, now).filter(needsAttention).map((r) => ({ machine: m.name, r })) : []
@@ -332,7 +332,7 @@ function FleetView({ v }: { v: SpyhopFleetView }) {
   )
 }
 
-function MachineView({ entry, single }: { entry: SpyhopFleetEntry; single: boolean }) {
+function MachineView({ entry, single }: { entry: TreileFleetEntry; single: boolean }) {
   const now = Date.now()
   const back = single ? undefined : { label: 'Fleet', to: { view: 'fleet' } as Nav }
   const s = summary(entry, now)
@@ -421,12 +421,12 @@ function Fact({ name, children }: { name: string; children: unknown }) {
   )
 }
 
-function unitFact(u: SpyhopUnit): string {
+function unitFact(u: TreileUnit): string {
   const state = `${u.active_state} (${u.sub_state})`
   return u.result && u.result !== 'success' ? `${state} · ${u.result}` : state
 }
 
-function UnitView({ entry, row }: { entry: SpyhopFleetEntry; row: UnitRow }) {
+function UnitView({ entry, row }: { entry: TreileFleetEntry; row: UnitRow }) {
   const shown = read(logs)
   const key = `${entry.name}/${row.key}`
   const unit = logUnit(row)
@@ -548,7 +548,7 @@ export default function Panel() {
     return (
       <EmptyState
         title="Connect an agent"
-        description="Set Agent URL in Settings → Plugins → Spyhop to a machine's serve URL, such as https://crowpc-dev.<tailnet>.ts.net."
+        description="Set Agent URL in Settings → Plugins → Treile to a machine's serve URL, such as https://crowpc-dev.<tailnet>.ts.net."
         icon="plug"
       />
     )

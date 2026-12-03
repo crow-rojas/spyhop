@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Cristóbal Rojas
 
-// Against a real agent: SPYHOP_LIVE_URL=http://127.0.0.1:7307 orca plugin test plugin
+// Against a real agent: TREILE_LIVE_URL=http://127.0.0.1:7307 orca plugin test plugin
 // Skipped without it (CI). Runs the real worker with real fetch, then the panel on its answers.
 import { assert, mockHost, mount, mountWorker, test } from 'orca/testing'
 import * as main from '../worker/main'
 import * as panel from './panel'
 
 const url = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
-  .SPYHOP_LIVE_URL
+  .TREILE_LIVE_URL
 
 if (url) test('live: the worker polls the agent and the panel draws it', async () => {
   const host = mockHost({ settings: { seedUrl: url } })

@@ -26,7 +26,7 @@ allow-dirty = ["ci"]
 # Signed build provenance (GitHub artifact attestations) for every release artifact.
 github-attestations = true
 # Shipped next to the binary in every archive.
-include = ["CREDITS.md", "packaging/linux/spyhop.service"]
+include = ["CREDITS.md", "packaging/linux/treile.service"]
 
 # Actions pinned by commit, like ci.yml (checkout v7.0.1, upload-artifact v7.0.2,
 # download-artifact v8.0.2, attest v4.2.2). Bump these and run `dist generate`.

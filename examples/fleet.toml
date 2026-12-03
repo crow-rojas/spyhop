@@ -1,7 +1,7 @@
-# Spyhop fleet.toml: the worked example from docs/spec.md §4.
+# Treile fleet.toml: the worked example from docs/spec.md §4.
 # crowpc (Windows 11) and crowpc-dev (its WSL2 distro), plus a Mac. Unit and task names are
 # the real ones on crowpc-dev; the login and tailnet names are placeholders.
-# Check it with: spyhop check --config examples/fleet.toml --machine crowpc-dev
+# Check it with: treile check --config examples/fleet.toml --machine crowpc-dev
 
 version = 1
 

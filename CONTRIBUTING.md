@@ -1,6 +1,6 @@
-# Contributing to Spyhop
+# Contributing to Treile
 
-Thanks for helping. Spyhop is small, so the rules are short. Read [docs/spec.md](docs/spec.md)
+Thanks for helping. Treile is small, so the rules are short. Read [docs/spec.md](docs/spec.md)
 for the design before a large change, and open an issue first if you are unsure it fits.
 
 ## Build and test
@@ -11,17 +11,17 @@ Rust comes from `rust-toolchain.toml` (rustup installs it). Then:
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo build --release -p spyhop        # target/release/spyhop
-spyhop check --config examples/fleet.toml --machine crowpc-dev
+cargo build --release -p treile        # target/release/treile
+treile check --config examples/fleet.toml --machine crowpc-dev
 ```
 
 CI runs the same commands on Linux, Windows and macOS, with `-D warnings`.
 
 A few tests touch the real system, so they are opt-in:
 
-- `cargo test -p spyhop-linux --test game_mode -- --ignored` creates and removes its own transient
-  user units (`spyhop-test-*`). It needs a systemd user manager.
-- `SPYHOP_X11_TEST_DISPLAY=:99 cargo test -p spyhop-linux --test x11` needs a throwaway X server
+- `cargo test -p treile-linux --test game_mode -- --ignored` creates and removes its own transient
+  user units (`treile-test-*`). It needs a systemd user manager.
+- `TREILE_X11_TEST_DISPLAY=:99 cargo test -p treile-linux --test x11` needs a throwaway X server
   (Xvfb with openbox, as in CI). Never point it at your own display.
 
 The Orca plugin in `plugin/` has no build step. You need the Orca CLI, from Orca 1.4.276 or
@@ -34,8 +34,8 @@ orca plugin check plugin      # renders each panel scenario
 ```
 
 If you edit the inline `<style>` or `<script>` of `web/index.html`, run
-`cargo test -p spyhop phone_page`. Then copy the hashes it prints into
-`crates/spyhop/src/server/page.rs`: the page's Content-Security-Policy pins them.
+`cargo test -p treile phone_page`. Then copy the hashes it prints into
+`crates/treile/src/server/page.rs`: the page's Content-Security-Policy pins them.
 
 ## Commits and pull requests
 
@@ -56,7 +56,7 @@ and signed, so they get the closest review.
 ## License
 
 By contributing you agree that your contribution is licensed under the [MIT License](LICENSE),
-like the rest of Spyhop.
+like the rest of Treile.
 
 ## Conduct and security
 

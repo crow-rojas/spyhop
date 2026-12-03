@@ -11,11 +11,11 @@ import { crowpcDev, unit } from './fixtures'
 const NOW = Date.UTC(2026, 11, 2, 20, 0, 0)
 const SEED = 'https://crowpc-dev.tailnet.ts.net'
 
-function view(machines: SpyhopFleetEntry[], error: string | null = null): SpyhopFleetView {
+function view(machines: TreileFleetEntry[], error: string | null = null): TreileFleetView {
   return { seedUrl: SEED, fetchedAt: NOW, error, machines }
 }
 
-function machine(name: string, units: SpyhopUnit[], errors: string[] = []): SpyhopFleetEntry {
+function machine(name: string, units: TreileUnit[], errors: string[] = []): TreileFleetEntry {
   return { name, url: `https://${name}.tailnet.ts.net`, reachable: true, machine: { name, os: 'linux', version: '0', units, errors } }
 }
 
@@ -76,7 +76,7 @@ test('notifies once per transition, with a cooldown across flapping', () => {
 test('one notification for several problems; stored alerts are read defensively', () => {
   const many = [1, 2, 3, 4, 5, 6, 7].map((i) => ({ key: `k${i}`, severity: 'danger' as const, message: `m${i}` }))
   const n = notification(many)
-  assert.equal(n.title, 'Spyhop: 7 problems in the fleet')
+  assert.equal(n.title, 'Treile: 7 problems in the fleet')
   assert.match(n.body, /m5\n… and 2 more$/)
   assert.deepEqual(parseAlerts({ a: { notifiedAt: 1, active: true }, b: { notifiedAt: 'x' }, c: 3 }), { a: { notifiedAt: 1, active: true } })
   assert.deepEqual(parseAlerts(['x']), {})
@@ -105,11 +105,11 @@ test('worker: the status bar turns red and one notification shows; green again a
   assert.equal(bars.at(-1)?.tone, 'danger')
   assert.match(bars.at(-1)?.tooltip ?? '', /mercado-merge\.service failed/)
   const shown = host.callsOf('notifications.show') as { title: string; body: string }[]
-  assert.deepEqual(shown, [{ title: 'Spyhop: problem in the fleet', body: 'crowpc-dev: mercado-merge.service failed (exit-code)' }])
+  assert.deepEqual(shown, [{ title: 'Treile: problem in the fleet', body: 'crowpc-dev: mercado-merge.service failed (exit-code)' }])
   assert.ok(Object.keys(host.data().storage.alerts as object).includes('unit:crowpc-dev/mercado-merge.service'))
 
   units = units.map((u) => (u.failed ? unit(u.name) : u))
-  assert.match(String(await worker.command('spyhop.refresh')), /all ok/)
+  assert.match(String(await worker.command('treile.refresh')), /all ok/)
   assert.equal((host.callsOf('statusBar.update') as { tone: string }[]).at(-1)?.tone, 'success')
   assert.equal(host.callsOf('notifications.show').length, 1)
   assert.deepEqual(worker.refusals, [])

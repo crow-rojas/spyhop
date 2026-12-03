@@ -15,12 +15,12 @@ export type Light = { tone: Tone; text: string; tooltip: string; problems: Probl
 /** A timer whose next run is this far in the past has missed it. */
 export const MISSED_GRACE_MS = 5 * 60 * 1000
 
-export function assess(view: SpyhopFleetView, now: number): Light {
+export function assess(view: TreileFleetView, now: number): Light {
   if (view.seedUrl === null) {
-    return { tone: 'neutral', text: 'Fleet', tooltip: 'Spyhop: set Agent URL in Settings → Plugins → Spyhop', problems: [] }
+    return { tone: 'neutral', text: 'Fleet', tooltip: 'Treile: set Agent URL in Settings → Plugins → Treile', problems: [] }
   }
   if (view.fetchedAt === null) {
-    return { tone: 'neutral', text: 'Fleet', tooltip: 'Spyhop: waiting for the first poll', problems: [] }
+    return { tone: 'neutral', text: 'Fleet', tooltip: 'Treile: waiting for the first poll', problems: [] }
   }
   const problems: Problem[] = []
   if (view.error !== null) {
@@ -68,8 +68,8 @@ export function assess(view: SpyhopFleetView, now: number): Light {
   const units = machines.reduce((n, m) => n + (m.machine?.units.length ?? 0), 0)
   const tooltip =
     problems.length === 0
-      ? `Spyhop: ${machines.length} machine(s), ${units} unit(s), all ok`
-      : ['Spyhop:', ...problems.slice(0, 10).map((p) => `• ${p.message}`), ...(problems.length > 10 ? [`… and ${problems.length - 10} more`] : [])].join('\n')
+      ? `Treile: ${machines.length} machine(s), ${units} unit(s), all ok`
+      : ['Treile:', ...problems.slice(0, 10).map((p) => `• ${p.message}`), ...(problems.length > 10 ? [`… and ${problems.length - 10} more`] : [])].join('\n')
   return { tone, text: problems.length === 0 ? 'Fleet' : `Fleet ${problems.length}`, tooltip, problems }
 }
 
@@ -109,9 +109,9 @@ export function alertStep(previous: Alerts, problems: Problem[], now: number): {
 
 /** One notification for everything that turned bad in a poll. */
 export function notification(problems: Problem[]): { title: string; body: string } {
-  if (problems.length === 1) return { title: 'Spyhop: problem in the fleet', body: problems[0].message }
+  if (problems.length === 1) return { title: 'Treile: problem in the fleet', body: problems[0].message }
   return {
-    title: `Spyhop: ${problems.length} problems in the fleet`,
+    title: `Treile: ${problems.length} problems in the fleet`,
     body: problems
       .slice(0, 5)
       .map((p) => p.message)
