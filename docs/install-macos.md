@@ -1,0 +1,120 @@
+# Installing the agent on macOS
+
+The macOS agent serves metrics and the fleet view (spec §11: no window placement on macOS). It
+runs as a per-user LaunchAgent, with no sudo. Like on Windows, its tailnet listener is a loopback
+port that the Tailscale app's `tailscale serve` proxies over TCP: `127.0.0.1:<port + 1>`, where
+port is `[machines.<name>].port` or else `[auth].port` (7307, so 7308).
+
+Paths:
+
+| What | Where |
+| --- | --- |
+| binary | `~/.local/bin/spyhop` (where the release installer puts it) |
+| config | `~/Library/Application Support/Spyhop/fleet.toml` |
+| LaunchAgent | `~/Library/LaunchAgents/io.github.crow-rojas.spyhop.plist` (from `packaging/macos/`) |
+| log | `~/Library/Logs/Spyhop/agent.log` |
+
+## 1. Binary
+
+From a GitHub release, with the shell installer (no sudo; it puts `spyhop` in `~/.local/bin`):
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/crow-rojas/spyhop/releases/download/v0.1.0/spyhop-installer.sh | sh
+~/.local/bin/spyhop --version
+```
+
+Or the archive by hand (`aarch64` for Apple silicon, `x86_64` for Intel):
+
+```sh
+cd "$(mktemp -d)"
+curl --proto '=https' --tlsv1.2 -LsSfO https://github.com/crow-rojas/spyhop/releases/download/v0.1.0/spyhop-aarch64-apple-darwin.tar.xz
+tar -xJf spyhop-aarch64-apple-darwin.tar.xz
+mkdir -p ~/.local/bin
+install -m 0755 spyhop-aarch64-apple-darwin/spyhop ~/.local/bin/spyhop
+```
+
+**Gatekeeper.** The binary is not signed or notarized. `curl` and `tar` do not set the
+`com.apple.quarantine` attribute, so either path above runs as is. A file downloaded with a
+browser does carry it, and macOS then refuses to run it ("cannot be opened because the developer
+cannot be verified"). Clear the attribute once:
+
+```sh
+xattr -dr com.apple.quarantine ~/.local/bin/spyhop
+```
+
+## 2. Config
+
+```sh
+mkdir -p ~/Library/"Application Support"/Spyhop
+cp fleet.toml ~/Library/"Application Support"/Spyhop/fleet.toml     # the same file as on every machine
+chmod 600 ~/Library/"Application Support"/Spyhop/fleet.toml
+~/.local/bin/spyhop check --config ~/Library/"Application Support"/Spyhop/fleet.toml
+```
+
+`check` must pick this Mac's section by host name (the machine with `os = "macos"` whose
+`hostname`, default the section name, matches the first label of the Mac's host name,
+case-insensitively). If it picks none, set `hostname` in the section to the first label of
+`hostname` (for example `cristobals-macbook-pro-1`), or add `--machine <name>` to the commands and
+to `ProgramArguments` in the LaunchAgent. In releases after v0.1.0 this path is the default, so `--config` can
+be left out of the commands you type.
+
+## 3. Try it in the foreground
+
+```sh
+~/.local/bin/spyhop agent --config ~/Library/"Application Support"/Spyhop/fleet.toml
+```
+
+In another terminal:
+
+```sh
+curl -s -H 'Host: 127.0.0.1:7307' http://127.0.0.1:7307/api/v1/health; echo
+curl -s -H 'Host: 127.0.0.1:7307' http://127.0.0.1:7307/api/v1/machine | head -c 300; echo
+```
+
+Stop it with Ctrl+C.
+
+## 4. LaunchAgent
+
+```sh
+mkdir -p ~/Library/LaunchAgents ~/Library/Logs/Spyhop
+curl -fsSL https://raw.githubusercontent.com/crow-rojas/spyhop/main/packaging/macos/io.github.crow-rojas.spyhop.plist \
+  | sed "s|__HOME__|$HOME|g" > ~/Library/LaunchAgents/io.github.crow-rojas.spyhop.plist
+plutil -lint ~/Library/LaunchAgents/io.github.crow-rojas.spyhop.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.crow-rojas.spyhop.plist
+launchctl print gui/$(id -u)/io.github.crow-rojas.spyhop | grep -E 'state|pid|last exit'
+tail -n 5 ~/Library/Logs/Spyhop/agent.log      # "spyhop agent listening ... tailnet=127.0.0.1:7308"
+```
+
+`RunAtLoad` starts it at log in, `KeepAlive` restarts it if it exits (at most every 30 s). After
+replacing the binary or the config: `launchctl kickstart -k gui/$(id -u)/io.github.crow-rojas.spyhop`.
+
+## 5. Publish on the tailnet
+
+```sh
+tailscale serve status        # note anything already served before adding this
+tailscale serve --bg 7308
+tailscale serve status
+```
+
+With the App Store or standalone Tailscale app, `tailscale` is the app's CLI: if it is not on the
+`PATH`, use `/Applications/Tailscale.app/Contents/MacOS/Tailscale` in its place.
+
+Serve passes the caller's name in `X-Forwarded-Host` and keeps `Host` for a TCP backend; the agent
+checks it (spec §5). From another machine of the tailnet:
+
+```sh
+curl -s https://<mac>.<tailnet>.ts.net/api/v1/health
+```
+
+The fleet view of any other agent then lists the Mac as reachable, and the plugin's Fleet light no
+longer shows "mac unreachable".
+
+## Remove
+
+```sh
+launchctl bootout gui/$(id -u)/io.github.crow-rojas.spyhop
+rm ~/Library/LaunchAgents/io.github.crow-rojas.spyhop.plist
+tailscale serve status        # if Spyhop's 7308 is the only entry: tailscale serve reset
+rm -r ~/Library/"Application Support"/Spyhop ~/Library/Logs/Spyhop
+rm ~/.local/bin/spyhop
+```

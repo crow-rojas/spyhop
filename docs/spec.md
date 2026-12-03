@@ -190,8 +190,9 @@ Each with the alternatives considered and why this one.
   instance; the agent picks its own by `--machine` or by host name among the machines of its own
   OS (a WSL distro reports the Windows computer name: crowpc-dev's is `CrowPC`, verified
   2026-12-02, so the name alone is ambiguous). The file is read from `--config`, else
-  `$SPYHOP_CONFIG`, else `/etc/spyhop/fleet.toml` (Linux, macOS) or
-  `%ProgramData%\Spyhop\fleet.toml` (Windows). Copied to each machine (dotfiles,
+  `$SPYHOP_CONFIG`, else `/etc/spyhop/fleet.toml` (Linux),
+  `~/Library/Application Support/Spyhop/fleet.toml` (macOS, a per-user LaunchAgent, since after
+  v0.1.0) or `%ProgramData%\Spyhop\fleet.toml` (Windows). Copied to each machine (dotfiles,
   `scp`, or the KB repo); `spyhop check` validates it.
 - Alternatives: per-machine files (peers would drift); config pushed by a hub (needs a hub).
 

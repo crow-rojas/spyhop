@@ -123,6 +123,10 @@ fn default_config_path() -> PathBuf {
     if cfg!(windows) {
         let base = std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
         PathBuf::from(base).join("Spyhop").join("fleet.toml")
+    } else if cfg!(target_os = "macos") {
+        // A per-user LaunchAgent with no sudo (docs/install-macos.md).
+        let home = std::env::var_os("HOME").unwrap_or_default();
+        PathBuf::from(home).join("Library/Application Support/Spyhop/fleet.toml")
     } else {
         PathBuf::from("/etc/spyhop/fleet.toml")
     }
