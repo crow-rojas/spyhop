@@ -1,7 +1,7 @@
 # Installing the agent on Linux (and WSL2)
 
-Status: plan task 4. The agent is read-only so far: units, timers, their journal, Docker
-containers, metrics, and the fleet view of its peers.
+Status: plan task 5. The agent reports units, timers, their journal, Docker containers, metrics
+and the fleet view of its peers, and starts, stops and restarts the units in `control`.
 
 Every step below changes the machine, so it runs only with the owner's approval. Nothing here
 opens a port: the agent listens on `127.0.0.1:<port>` (read-only) and on a root-only Unix
@@ -71,6 +71,14 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: evil.example' http://127.0.0.
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Host: 127.0.0.1:7307' \
   http://127.0.0.1:7307/api/v1/units/x.service/restart                           # 404: no mutation here
 curl --unix-socket /run/spyhop/tailnet.sock http://x/api/v1/health              # as a normal user: permission denied
+```
+
+Units in both `watch` and `control` can be started, stopped and restarted through the serve URL
+only; every call is logged with the caller's login (`journalctl -u spyhop.service`):
+
+```sh
+curl -s -X POST https://<host>.<tailnet>.ts.net/api/v1/units/<unit>.service/restart   # {"result":"done",...}
+curl -s -X POST https://<host>.<tailnet>.ts.net/api/v1/units/<watched-only>.service/restart   # 403
 ```
 
 `/api/v1/health` reports `systemd`, `systemd_user`, `journal` and `docker` as `ok`, `degraded`

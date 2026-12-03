@@ -55,7 +55,8 @@ That should print JSON with `"machine":"crowpc-dev"`. A 403 means your login is 
 The **Fleet** item should turn green (or red, listing the peers that are not installed yet,
 such as `crowpc` and `mac` from the example `peers`). The panel should show a `crowpc-dev` tab with the `mercado-*` timers and services, `orca-serve`,
 `docker`, `tailscaled`, `healthcheck-dev` and the `user:ci-node*` units. Click a unit to see its
-log. To see it the way Orca draws it, `orca plugin shot local.spyhop` saves a PNG.
+log. A unit in `control` shows a **Restart** button under the table; it goes to that machine's
+serve URL and says whether the restart finished. To see it the way Orca draws it, `orca plugin shot local.spyhop` saves a PNG.
 
 Task 6's exit check, which changes crowpc-dev, so only with the CTO's go-ahead: stop a watched
 unit that is safe to stop for a minute (`sudo systemctl stop mercado-dashboard.service` on

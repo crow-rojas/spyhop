@@ -173,6 +173,18 @@ The first slice ends here: one Linux machine, its units and logs, in an Orca pan
   listener has no such route.
 - Test: unit tests for the allowlist on every mutating route and for the local listener having
   none.
+- Built 2026-12-02. The answer waits up to 5 s for the job's `JobRemoved`, which systemd sends to
+  the job's creator without `Subscribe`. Added while building it: mutating requests on the tailnet
+  listener refuse a foreign `Origin` or a cross-site `Sec-Fetch-Site` (spec §5, CSRF through
+  serve), and a polkit refusal is 403 with systemd's reason. The worker posts to the machine's own
+  `url`, never the seed (which may be the read-only loopback listener). Checked by hand on
+  crowpc-dev, running the agent as the user with transient user units
+  (`systemd-run --user --unit=spyhop-test-*`, removed after) over the tailnet socket with a test
+  login: restart answered `done` in 30 ms with a new main PID; stop of a service and of a timer
+  worked; a watched unit outside `control` got 403; a foreign `Origin` 403; the local port 404.
+  Plugin: `orca plugin test` (24 tests), `check` and `validate` pass with the 1.4.282 desktop
+  CLI; tsc is clean. Not checked: Restart from the panel on the Mac against a published agent (needs
+  task 2's install and serve); system units need the agent to run as root.
 
 ## 6. Status bar and notifications
 

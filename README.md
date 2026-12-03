@@ -13,9 +13,10 @@ tailnet can read it and use the few actions `fleet.toml` allows (see the spec's 
 One file, `fleet.toml`, describes every machine.
 
 **Status: early.** `spyhop check` validates `fleet.toml` (see [examples/fleet.toml](examples/fleet.toml)). The
-agent is read-only so far: on Linux it serves systemd units, their journal, Docker containers and
-metrics; on macOS and Windows, metrics only; every agent answers `/api/v1/fleet` for itself and its
-peers. Read [docs/spec.md](docs/spec.md) for the
+agent on Linux serves systemd units, their journal, Docker containers and metrics, and starts,
+stops and restarts the units in `control` through its tailnet URL; on macOS and Windows it serves
+metrics only; every agent answers `/api/v1/fleet` for itself and its peers. The MCP tools are
+read-only. Read [docs/spec.md](docs/spec.md) for the
 design and [docs/plan.md](docs/plan.md) for the build order.
 
 Spyhop borrows proven approaches from [Beszel](https://github.com/henrygd/beszel),

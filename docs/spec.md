@@ -315,7 +315,13 @@ Versioned under `/api/v1`, JSON, served on two listeners (§10):
 | `GET /` | both | phone page |
 
 Unit names in paths are checked against `watch` before anything else; a name outside it is `404`,
-not passed to systemd. No route takes a command, a path or a unit name that is not in the config.
+not passed to systemd. A watched unit outside `control` is `403` on the action routes. An action
+queues a systemd job in `replace` mode and answers `{unit, action, job, result}`, waiting up to 5 s
+for the job's `JobRemoved` (no `result` if it still runs); a polkit or D-Bus refusal is 403, any
+other failure 502. Mutating requests on the tailnet listener also need no `Origin` or this
+machine's own HTTPS origin, and no cross-site `Sec-Fetch-Site`: otherwise a page on any web site,
+opened in a browser on an allowed device, could POST through `tailscale serve` with the owner's
+identity. No route takes a command, a path or a unit name that is not in the config.
 Every listener rejects a `Host` that is not its own name (DNS rebinding) with 421: the local
 listener accepts `127.0.0.1:<port>` and `localhost:<port>`, the tailnet listener the host of the
 machine's `url` (with or without `:443`). That `tailscale serve` forwards the caller's `Host`
