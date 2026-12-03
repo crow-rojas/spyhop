@@ -4,7 +4,7 @@ All notable changes to Spyhop are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Spyhop uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-03
 
 ### Changed
 
@@ -94,5 +94,6 @@ release step failed with a 403, which 0.1.1 fixes.
   dist. `spyhop.exe` carries its product name and version, and a
   [code signing policy](docs/code-signing-policy.md) prepares Windows signing through SignPath.
 
-[0.1.1]: https://github.com/crow-rojas/spyhop/releases/tag/v0.1.1
-[0.1.0]: https://github.com/crow-rojas/spyhop/tree/v0.1.0
+[0.2.0]: https://github.com/crow-rojas/treile/releases/tag/v0.2.0
+[0.1.1]: https://github.com/crow-rojas/treile/releases/tag/v0.1.1
+[0.1.0]: https://github.com/crow-rojas/treile/tree/v0.1.0
