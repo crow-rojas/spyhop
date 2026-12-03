@@ -328,10 +328,14 @@ other failure 502. Mutating requests on the tailnet listener also need no `Origi
 machine's own HTTPS origin, and no cross-site `Sec-Fetch-Site`: otherwise a page on any web site,
 opened in a browser on an allowed device, could POST through `tailscale serve` with the owner's
 identity. No route takes a command, a path or a unit name that is not in the config.
-Every listener rejects a `Host` that is not its own name (DNS rebinding) with 421: the local
-listener accepts `127.0.0.1:<port>` and `localhost:<port>`, the tailnet listener the host of the
-machine's `url` (with or without `:443`). That `tailscale serve` forwards the caller's `Host`
-unchanged to a Unix socket backend is **UNVERIFIED** (the task 2 manual check settles it). A WebSocket
+Every listener rejects a request not addressed to it (DNS rebinding) with 421, and the body says
+what arrived: the local listener accepts `Host` `127.0.0.1:<port>` or `localhost:<port>`. Behind
+`tailscale serve`, the tailnet listener checks `X-Forwarded-Host`: serve always sets it to the
+name the caller used (replacing any copy the caller sent) and, for a `unix:` backend, rewrites
+`Host` to `localhost` (Tailscale 1.104.7 `ipn/ipnlocal/serve.go`; found live on crowpc-dev
+2026-12-02, where checking `Host` alone answered 421 to every request). So `X-Forwarded-Host`, when
+present, must be the host of the machine's `url` (with or without `:443`) and `Host` that name or
+`localhost`; without it, `Host` must be the name. A WebSocket
 `/api/v1/events` for push is later: v1 clients poll (15 s), which a traffic light tolerates.
 
 ## 6. Linux agent

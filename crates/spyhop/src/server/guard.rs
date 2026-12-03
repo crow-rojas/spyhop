@@ -84,6 +84,35 @@ impl TailnetGuard {
         let host = host.strip_suffix(":443").unwrap_or(host);
         host.eq_ignore_ascii_case(&self.host)
     }
+
+    /// Whether a request came through `tailscale serve` for this machine's name.
+    ///
+    /// Serve always sets `X-Forwarded-Host` to the name the caller used (replacing any copy the
+    /// caller sent), and for a `unix:` backend rewrites `Host` to `localhost`; for a TCP backend
+    /// it keeps the caller's `Host` (Tailscale 1.104.7, `ipn/ipnlocal/serve.go`; seen live on
+    /// crowpc-dev, where checking `Host` alone answered 421). So: `X-Forwarded-Host`, when
+    /// present, must be this machine's name and `Host` must be that name or serve's
+    /// `localhost`; without it, `Host` must be the name.
+    fn request_ok(&self, host: Option<&str>, forwarded: Option<&str>) -> bool {
+        match forwarded {
+            Some(f) => {
+                let first = f.split(',').next().unwrap_or("").trim();
+                self.host_ok(first)
+                    && host.is_some_and(|h| self.host_ok(h) || h.eq_ignore_ascii_case("localhost"))
+            }
+            None => host.is_some_and(|h| self.host_ok(h)),
+        }
+    }
+}
+
+/// The 421 body: what arrived, so a misconfigured proxy is visible (values cut to 100 chars).
+fn wrong_host(host: Option<&str>, forwarded: Option<&str>, expected: &str) -> String {
+    let cut = |v: Option<&str>| v.map(|v| v.chars().take(100).collect::<String>());
+    format!(
+        "wrong Host for this listener: got Host {:?}, X-Forwarded-Host {:?}; expected {expected:?}",
+        cut(host),
+        cut(forwarded)
+    )
 }
 
 /// `https://name.example:8443/x` -> `name.example`.
@@ -103,10 +132,12 @@ fn header_str(headers: &HeaderMap, name: impl header::AsHeaderName) -> Option<&s
 
 pub async fn local(State(guard): State<Arc<LocalGuard>>, req: Request, next: Next) -> Response {
     let headers = req.headers();
-    if !header_str(headers, header::HOST).is_some_and(|h| guard.host_ok(h)) {
+    let host = header_str(headers, header::HOST);
+    if !host.is_some_and(|h| guard.host_ok(h)) {
+        let expected = format!("127.0.0.1:{}", guard.port);
         return error(
             StatusCode::MISDIRECTED_REQUEST,
-            "wrong Host for this listener",
+            wrong_host(host, None, &expected),
         );
     }
     if let Some(origin) = headers.get(header::ORIGIN)
@@ -122,10 +153,12 @@ pub async fn local(State(guard): State<Arc<LocalGuard>>, req: Request, next: Nex
 
 pub async fn tailnet(State(guard): State<Arc<TailnetGuard>>, req: Request, next: Next) -> Response {
     let headers = req.headers();
-    if !header_str(headers, header::HOST).is_some_and(|h| guard.host_ok(h)) {
+    let host = header_str(headers, header::HOST);
+    let forwarded = header_str(headers, "x-forwarded-host");
+    if !guard.request_ok(host, forwarded) {
         return error(
             StatusCode::MISDIRECTED_REQUEST,
-            "wrong Host for this listener",
+            wrong_host(host, forwarded, &guard.host),
         );
     }
     if !header_str(headers, LOGIN_HEADER).is_some_and(|l| guard.allow.iter().any(|a| a == l)) {

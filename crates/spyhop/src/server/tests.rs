@@ -749,3 +749,75 @@ async fn windows_routes_without_rules() {
         "local: {status}"
     );
 }
+
+// --- what tailscale serve sends to a unix: backend (seen live on crowpc-dev) ---
+
+fn serve_unix_request(forwarded: Option<&str>) -> Request<Body> {
+    // Serve 1.104 rewrites Host to `localhost` for a unix socket backend and puts the name the
+    // caller used in X-Forwarded-Host.
+    let mut b = Request::get("/api/v1/health")
+        .header("host", "localhost")
+        .header("tailscale-user-login", LOGIN);
+    if let Some(f) = forwarded {
+        b = b.header("x-forwarded-host", f);
+    }
+    b.body(Body::empty()).unwrap()
+}
+
+#[tokio::test]
+async fn tailnet_accepts_serve_unix_requests_by_x_forwarded_host() {
+    let (status, _) = send(tailnet(app()), serve_unix_request(Some(HOST))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = send(
+        tailnet(app()),
+        serve_unix_request(Some(&format!("{HOST}:443"))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn tailnet_refuses_localhost_without_or_with_a_foreign_forwarded_host() {
+    let (status, body) = send(tailnet(app()), serve_unix_request(None)).await;
+    assert_eq!(status, StatusCode::MISDIRECTED_REQUEST);
+    let msg = body["error"].as_str().unwrap();
+    assert!(
+        msg.contains("got Host Some(\"localhost\")") && msg.contains(HOST),
+        "{msg}"
+    );
+    let (status, _) = send(tailnet(app()), serve_unix_request(Some("evil.example"))).await;
+    assert_eq!(status, StatusCode::MISDIRECTED_REQUEST);
+    // A foreign Host is refused even with the right X-Forwarded-Host.
+    let req = Request::get("/api/v1/health")
+        .header("host", "evil.example")
+        .header("x-forwarded-host", HOST)
+        .header("tailscale-user-login", LOGIN)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        send(tailnet(app()), req).await.0,
+        StatusCode::MISDIRECTED_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn local_listener_ignores_x_forwarded_host() {
+    let req = Request::get("/api/v1/health")
+        .header("host", "localhost")
+        .header("x-forwarded-host", format!("127.0.0.1:{PORT}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, body) = send(local(app()), req).await;
+    assert_eq!(
+        status,
+        StatusCode::MISDIRECTED_REQUEST,
+        "port-less localhost is not the loopback listener"
+    );
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("expected \"127.0.0.1:7307\""),
+        "{body}"
+    );
+}
