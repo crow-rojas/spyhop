@@ -140,11 +140,19 @@ fn windows_backend(m: &spyhop_core::config::Machine) -> spyhop_windows::WindowsB
     use spyhop_windows::vdesk::{ReadOnly, VirtualDesktops, Winvd};
 
     spyhop_windows::init_process();
+    // Window rules and game detection need the owner's desktop (spec §7); started as a service
+    // or over SSH they would see a fake 1024x768 display and no real windows.
+    let session = spyhop_windows::wins::interactive_session();
+    if let Err(e) = &session {
+        tracing::warn!("window rules and game detection will not work: {e}");
+    }
     let wants_desktops = m
         .windows
         .as_ref()
         .is_some_and(|w| w.rules.iter().any(|r| r.desktop.is_some()));
-    let (desktops, reason): (Arc<dyn VirtualDesktops>, Option<String>) = if !wants_desktops {
+    let (desktops, reason): (Arc<dyn VirtualDesktops>, Option<String>) = if let Err(e) = session {
+        (Arc::new(ReadOnly { reason: e.clone() }), Some(e))
+    } else if !wants_desktops {
         (
             Arc::new(ReadOnly {
                 reason: "no rule names a desktop".into(),

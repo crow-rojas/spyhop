@@ -82,6 +82,23 @@ impl Area {
     }
 }
 
+/// One display as the OS numbers it (`spyhop displays`): what `monitor = N` in a rule means.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DisplayInfo {
+    /// What `monitor = N` refers to: Windows' display number (Settings > Display), or on X11
+    /// the position left to right, then top to bottom.
+    pub number: u32,
+    /// `\\.\DISPLAY2` on Windows, the RandR monitor name (`DP-1`) on X11.
+    pub name: String,
+    pub primary: bool,
+    pub bounds: Area,
+    /// Without the taskbar or panels: where `rect` places windows.
+    pub work: Area,
+    /// Scale factor (1.5 = 150 %), when the OS has one per display (Windows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f32>,
+}
+
 /// Rules with their title regexes compiled once.
 #[derive(Debug, Clone)]
 pub struct Rules {

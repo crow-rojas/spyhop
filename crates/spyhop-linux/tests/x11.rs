@@ -248,3 +248,30 @@ fn places_matching_windows_without_touching_focus() {
         );
     }
 }
+
+#[test]
+fn lists_displays_numbered_from_one() {
+    let Some(display) = display() else {
+        eprintln!("SPYHOP_X11_TEST_DISPLAY not set: skipped");
+        return;
+    };
+    let start = Instant::now();
+    let x = loop {
+        match X11::connect(&Display {
+            display: display.clone(),
+            xauthority: None,
+        }) {
+            Ok(x) => break x,
+            Err(e) if start.elapsed() > Duration::from_secs(10) => panic!("{e}"),
+            Err(_) => std::thread::sleep(Duration::from_millis(200)),
+        }
+    };
+    let displays = x.displays().unwrap();
+    eprintln!("{displays:?}");
+    assert!(!displays.is_empty());
+    assert_eq!(displays[0].number, 1);
+    // CI's Xvfb has one 1920x1080 screen.
+    assert_eq!((displays[0].bounds.w, displays[0].bounds.h), (1920, 1080));
+    assert!(displays[0].work.w <= displays[0].bounds.w);
+    assert_eq!(displays[0].scale, None);
+}

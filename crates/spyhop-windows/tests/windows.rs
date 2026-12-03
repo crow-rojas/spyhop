@@ -200,3 +200,23 @@ fn reads_runs_and_ends_a_throwaway_scheduled_task() {
         std::panic::resume_unwind(e);
     }
 }
+
+#[test]
+fn displays_are_real_or_refused_with_the_reason() {
+    match spyhop_windows::wins::displays() {
+        Ok(list) => {
+            eprintln!("{list:?}");
+            assert!(!list.is_empty());
+            let mut numbers: Vec<u32> = list.iter().map(|d| d.number).collect();
+            numbers.dedup();
+            assert_eq!(numbers.len(), list.len(), "display numbers are unique");
+            assert_eq!(
+                list.iter().filter(|d| d.primary).count(),
+                1,
+                "one primary display"
+            );
+            assert!(list.iter().all(|d| d.name.starts_with(r"\\.\DISPLAY")));
+        }
+        Err(e) => assert!(e.contains("session"), "{e}"),
+    }
+}

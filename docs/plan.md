@@ -254,6 +254,11 @@ because game mode reuses the Windows agent's process model.
   read, run (`exit-code 3`, failed), ended and deleted; and the desktop probe answers or fails
   without hanging. The AppUserModelID check is not done (titles and exe only). Left: the live
   check on crowpc with the CTO (`docs/install-windows.md`).
+- Added 2026-12-02: `spyhop displays` (Windows and X11) lists displays as the OS numbers them, and
+  refuses from session 0 / a hidden window station instead of printing the fake 1024x768; the
+  agent warns and runs window rules degraded there. The "owner's session, no window" pattern
+  (Interactive scheduled task + `conhost --headless`) is documented as the only way Spyhop starts
+  things on Windows, verified on crowpc by a one-shot display probe.
 
 ## 8. Game mode
 

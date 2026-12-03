@@ -373,7 +373,14 @@ unchanged to a Unix socket backend is **UNVERIFIED** (the task 2 manual check se
 ## 7. Windows agent
 
 - Process model: runs **in the owner's interactive session**, launched by a scheduled task
-  "At log on" for that user, hidden console. Not a Windows service: services live in session 0,
+  "At log on" for that user with an Interactive logon, through `conhost.exe --headless` (no
+  window). That is the one way Spyhop starts anything on Windows, and it starts only the fixed
+  `spyhop agent`; there is no endpoint that runs commands in the session (§10, no exec).
+  Verified 2026-12-02 on crowpc: a one-shot probe started this way read the real displays
+  (DISPLAY1 2560x1440 primary, DISPLAY2 1920x1080 at 2560,0). `spyhop displays` lists displays
+  as Windows numbers them (number, primary, bounds, work area, scale) so rules are written
+  without guessing; it and the agent detect session 0 or a hidden window station and say so
+  instead of reporting the fake display. Not a Windows service: services live in session 0,
   which has no access to the user's desktop or windows
   ([Session 0 isolation](https://learn.microsoft.com/en-us/windows/win32/services/interactive-services)).
   Seen on crowpc: over SSH (a non-interactive session) PowerShell reports one 1024×768 display and

@@ -238,6 +238,56 @@ impl X11 {
         Ok(monitors)
     }
 
+    /// Displays numbered as `monitor = N` counts them (left to right, then top to bottom), with
+    /// RandR's names and primary flag, for `spyhop displays`. X11 has no per-display scale.
+    pub fn displays(&self) -> Result<Vec<spyhop_core::windows::DisplayInfo>, String> {
+        let reply = self
+            .conn
+            .randr_get_monitors(self.root, true)
+            .map_err(err)?
+            .reply()
+            .map_err(err)?;
+        let mut list: Vec<(Area, bool, String)> = reply
+            .monitors
+            .iter()
+            .map(|m| {
+                let name = self
+                    .conn
+                    .get_atom_name(m.name)
+                    .ok()
+                    .and_then(|c| c.reply().ok())
+                    .map(|r| String::from_utf8_lossy(&r.name).into_owned())
+                    .unwrap_or_default();
+                (
+                    Area {
+                        x: m.x.into(),
+                        y: m.y.into(),
+                        w: m.width.into(),
+                        h: m.height.into(),
+                    },
+                    m.primary,
+                    name,
+                )
+            })
+            .collect();
+        list.sort_by_key(|(a, ..)| (a.x, a.y));
+        let workarea = self.workarea(1);
+        Ok(list
+            .into_iter()
+            .enumerate()
+            .map(
+                |(i, (bounds, primary, name))| spyhop_core::windows::DisplayInfo {
+                    number: i as u32 + 1,
+                    name,
+                    primary,
+                    bounds,
+                    work: workarea.and_then(|w| w.intersect(bounds)).unwrap_or(bounds),
+                    scale: None,
+                },
+            )
+            .collect())
+    }
+
     /// `_NET_WORKAREA` of a 1-based desktop (the screen minus panels), if the WM sets it.
     fn workarea(&self, desktop: u32) -> Option<Area> {
         let v = get_u32s(

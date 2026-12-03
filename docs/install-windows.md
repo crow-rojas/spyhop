@@ -8,6 +8,30 @@ The Windows agent serves the scheduled tasks in `[machines.<name>.tasks]`, windo
 metrics. It must run **in the owner's interactive session**: a Windows service lives in session
 0, which sees no desktop and no windows (spec §7).
 
+## The one way Spyhop starts things on Windows: the owner's session, no window
+
+Windows only shows real displays and windows to processes in the owner's interactive session.
+A service, an SSH login, or a scheduled task set to "Run whether user is logged on or not" runs in
+session 0 (or on a hidden window station) and sees one fake 1024x768 display and no real windows
+(seen on crowpc over SSH). So everything Spyhop starts on Windows starts the same way:
+
+- a **scheduled task** of the owner,
+- with an **Interactive logon** (`New-ScheduledTaskPrincipal -LogonType Interactive`, "Run only
+  when user is logged on"), so it runs inside their desktop session,
+- running **`conhost.exe --headless <program>`**, so a console program opens no window.
+
+The logon task in step 3 is this pattern, and it is the only thing Spyhop registers: it runs the
+fixed command `spyhop agent`. Spyhop has no endpoint that runs commands, in a session or anywhere
+else (spec §10, no exec); this pattern is how a person starts the agent, not something the agent
+offers.
+
+Verified 2026-12-02 on crowpc: a one-shot probe started through this pattern (Interactive task,
+`conhost --headless`) read the real displays, DISPLAY1 2560x1440 primary at 0,0 and DISPLAY2
+1920x1080 at 2560,0, where the same probe over SSH saw only the fake 1024x768.
+
+`spyhop displays` and the agent check where they run: outside the owner's session they say so
+(and the agent reports window rules degraded) instead of working with the fake display.
+
 ## 1. Binary and config
 
 ```powershell
@@ -25,12 +49,14 @@ match this computer's name; on crowpc that is `[machines.crowpc]`.
 ## 2. Try it in the foreground first
 
 ```powershell
+& "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" displays         # monitor numbers for rules
 & "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" desktops-probe   # winvd on this build?
 & "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" windows          # dry run: windows, monitor, rule
 & "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" agent
 ```
 
-`spyhop windows` moves nothing: it lists the windows the rules see, the monitor each is on (as
+`spyhop displays` lists the displays as Windows numbers them (Settings > Display), with primary,
+bounds, work area and scale: `monitor = N` in a rule is that number. `spyhop windows` moves nothing: it lists the windows the rules see, the monitor each is on (as
 the agent numbers them) and the rule each matches. Check it before the first `spyhop agent`, which
 applies the rules at once.
 
@@ -52,16 +78,17 @@ curl.exe -s -H "Host: 127.0.0.1:7307" http://127.0.0.1:7307/api/v1/windows
 
 ## 3. Start at log on
 
-A scheduled task for the owner, at their log on, with no console window. `conhost --headless`
-runs the console program without a window (Windows 11; **UNVERIFIED** on 26300).
+A scheduled task for the owner, at their log on, in their session, with no console window (the
+pattern above; `conhost --headless` verified on crowpc, build 26300).
 
 ```powershell
 $exe = "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe"
 $action = New-ScheduledTaskAction -Execute "conhost.exe" -Argument "--headless `"$exe`" agent"
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName "Spyhop agent" -Action $action -Trigger $trigger -Settings $settings `
-  -RunLevel Limited -Description "Spyhop agent (github.com/crow-rojas/spyhop)"
+  -Principal $principal -Description "Spyhop agent (github.com/crow-rojas/spyhop)"
 Start-ScheduledTask -TaskName "Spyhop agent"
 ```
 

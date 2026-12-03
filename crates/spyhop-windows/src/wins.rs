@@ -30,6 +30,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindow,
     GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
@@ -45,12 +46,15 @@ use crate::model::display_number;
 const TOLERANCE: i32 = 2;
 
 /// One monitor: its display number and work area.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Monitor {
     pub number: u32,
     pub handle: isize,
     pub work: Area,
     pub full: Area,
+    pub primary: bool,
+    /// Effective DPI / 96 (1.5 = 150 %), when known.
+    pub scale: Option<f32>,
 }
 
 fn area(r: RECT) -> Area {
@@ -104,16 +108,86 @@ pub fn monitors() -> Vec<Monitor> {
             let ok =
                 unsafe { GetMonitorInfoW(m, &mut info as *mut MONITORINFOEXW as *mut MONITORINFO) }
                     .as_bool();
+            let (mut dpi_x, mut dpi_y) = (0u32, 0u32);
+            // SAFETY: two u32 out-parameters, valid for the call.
+            let scale = unsafe { GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }
+                .ok()
+                .map(|()| dpi_x as f32 / 96.0);
             ok.then(|| Monitor {
                 number: display_number(&from_wide(&info.szDevice)).unwrap_or(100 + i as u32),
                 handle: m.0 as isize,
                 work: area(info.monitorInfo.rcWork),
                 full: area(info.monitorInfo.rcMonitor),
+                primary: info.monitorInfo.dwFlags
+                    & windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY
+                    != 0,
+                scale,
             })
         })
         .collect();
     out.sort_by_key(|m| (m.number, m.full.x, m.full.y));
     out
+}
+
+/// Displays as Windows numbers them, for `spyhop displays`; refuses outside the owner's
+/// interactive session, where Windows reports a single fake 1024x768 display.
+pub fn displays() -> Result<Vec<spyhop_core::windows::DisplayInfo>, String> {
+    interactive_session()?;
+    init_process();
+    Ok(monitors()
+        .iter()
+        .map(|m| spyhop_core::windows::DisplayInfo {
+            number: m.number,
+            name: format!(r"\\.\DISPLAY{}", m.number),
+            primary: m.primary,
+            bounds: m.full,
+            work: m.work,
+            scale: m.scale,
+        })
+        .collect())
+}
+
+/// `Ok` when this process runs in an interactive session on the visible window station: the
+/// owner's desktop. Services, SSH logins and tasks set to run whether the user is logged on or
+/// not run in session 0 or on an invisible window station, where Windows shows no real displays
+/// or windows (spec §7: over SSH, crowpc reported one 1024x768 display and untitled windows).
+pub fn interactive_session() -> Result<(), String> {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows::Win32::System::StationsAndDesktops::{
+        GetProcessWindowStation, GetUserObjectInformationW, UOI_FLAGS, USEROBJECTFLAGS,
+    };
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::WSF_VISIBLE;
+
+    let not_here = "not in the owner's desktop session (session 0 or a hidden window station: \
+        a service, an SSH login, or a scheduled task set to run whether the user is logged on \
+        or not), so Windows shows no real displays or windows here. Run it in the owner's \
+        session: a terminal on the PC, or a scheduled task with an Interactive logon \
+        (docs/install-windows.md)";
+    let mut session = 0u32;
+    // SAFETY: plain FFI calls with valid out-parameters.
+    unsafe {
+        ProcessIdToSessionId(GetCurrentProcessId(), &mut session)
+            .map_err(|e| format!("session id: {e}"))?;
+        if session == 0 {
+            return Err(not_here.into());
+        }
+        let station = GetProcessWindowStation().map_err(|e| format!("window station: {e}"))?;
+        let mut flags = USEROBJECTFLAGS::default();
+        GetUserObjectInformationW(
+            HANDLE(station.0),
+            UOI_FLAGS,
+            Some((&mut flags as *mut USEROBJECTFLAGS).cast()),
+            std::mem::size_of::<USEROBJECTFLAGS>() as u32,
+            None,
+        )
+        .map_err(|e| format!("window station flags: {e}"))?;
+        if flags.dwFlags & WSF_VISIBLE as u32 == 0 {
+            return Err(not_here.into());
+        }
+    }
+    Ok(())
 }
 
 /// 1-based position in [`monitors`] of the monitor a window is on.

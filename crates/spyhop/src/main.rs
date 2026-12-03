@@ -50,6 +50,12 @@ enum Command {
     Agent(ConfigArgs),
     /// Print the windows the rules see and the rule each matches, without moving anything.
     Windows(ConfigArgs),
+    /// List the displays as the OS numbers them: what `monitor = N` in a window rule means.
+    Displays {
+        /// Print JSON instead of a table.
+        #[arg(long)]
+        json: bool,
+    },
     /// Serve the read-only MCP tools on stdin/stdout, reading the local agent.
     Mcp(McpArgs),
 }
@@ -70,6 +76,7 @@ fn main() -> ExitCode {
         Command::DesktopsProbe => desktops_probe(),
         Command::Agent(args) => agent(&args),
         Command::Windows(args) => windows(&args),
+        Command::Displays { json } => displays(json),
         Command::Mcp(args) => mcp(&args),
     }
 }
@@ -205,6 +212,73 @@ fn agent(args: &ConfigArgs) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn displays(json: bool) -> ExitCode {
+    let list = match read_displays() {
+        Ok(list) => list,
+        Err(e) => {
+            eprintln!("spyhop displays: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&list).expect("displays serialize")
+        );
+        return ExitCode::SUCCESS;
+    }
+    let area = |a: spyhop_core::windows::Area| format!("{}x{} at {},{}", a.w, a.h, a.x, a.y);
+    println!(
+        "{:<8} {:<16} {:<8} {:<24} {:<24} scale",
+        "monitor", "name", "primary", "bounds", "work area"
+    );
+    for d in &list {
+        let scale = d
+            .scale
+            .map_or("-".to_owned(), |s| format!("{:.0} %", s * 100.0));
+        let primary = if d.primary { "yes" } else { "" };
+        println!(
+            "{:<8} {:<16} {:<8} {:<24} {:<24} {scale}",
+            d.number,
+            d.name,
+            primary,
+            area(d.bounds),
+            area(d.work)
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(windows)]
+fn read_displays() -> Result<Vec<spyhop_core::windows::DisplayInfo>, String> {
+    spyhop_windows::wins::displays()
+}
+
+/// X11 only: the display in `DISPLAY` (with `XAUTHORITY`), as the person's session sets them.
+#[cfg(target_os = "linux")]
+fn read_displays() -> Result<Vec<spyhop_core::windows::DisplayInfo>, String> {
+    let display = std::env::var("DISPLAY")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .ok_or_else(|| {
+            if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+                "a Wayland session without DISPLAY: only X11 can be listed so far".to_owned()
+            } else {
+                "no DISPLAY: run it in the desktop session (a terminal on that screen)".to_owned()
+            }
+        })?;
+    let x = spyhop_linux::x11::X11::connect(&spyhop_linux::x11::Display {
+        display,
+        xauthority: std::env::var("XAUTHORITY").ok().filter(|v| !v.is_empty()),
+    })?;
+    x.displays()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn read_displays() -> Result<Vec<spyhop_core::windows::DisplayInfo>, String> {
+    Err("window placement on macOS is not supported (spec §11)".into())
 }
 
 fn windows(args: &ConfigArgs) -> ExitCode {
