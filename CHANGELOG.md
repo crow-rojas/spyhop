@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to Spyhop are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Spyhop uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - Unreleased
+
+The first release: one agent per machine, an Orca plugin and a phone page.
+
+### Added
+
+- `fleet.toml`, one file for every machine, and `spyhop check`, which validates it.
+- The agent on Linux and WSL2 (macOS: metrics only): systemd units and timers, their journal, Docker containers, and
+  CPU, memory and disk. It is read on `127.0.0.1:7307`, and published on the tailnet through
+  `tailscale serve`, with the caller's Tailscale login checked against `[auth].allow`.
+- Start, stop and restart for the units listed in `control`, on the tailnet listener only.
+- Fleet fan-out: every agent answers `/api/v1/fleet` for itself and its peers.
+- The Windows agent, run in the owner's session: scheduled tasks by exact name (run and end
+  for those in `control`), metrics, and window rules that keep agents' browser windows on their
+  virtual desktop and monitor without taking focus. `spyhop displays` lists monitors as Windows
+  numbers them.
+- Window rules on Linux (X11; KWin not yet verified), and `spyhop windows`, a dry run of the
+  rules.
+- Game mode, detected on Windows: it stops or freezes the units `fleet.toml` names on every
+  machine, and restores exactly what it changed, even after a crash.
+- The Orca plugin: a sidebar panel per machine with units, timers and logs, a Restart button, a
+  status bar light with desktop notifications, and game mode commands.
+- An MCP server for coding agents (`fleet_status`, `unit_status`, `unit_logs`), read-only.
+- The phone page at `/`, which shows the fleet and toggles game mode.
+- Release archives for Linux, macOS and Windows, with shell and PowerShell installers, built with
+  dist.
+
+[0.1.0]: https://github.com/crow-rojas/spyhop/releases/tag/v0.1.0

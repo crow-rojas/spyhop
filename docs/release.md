@@ -20,12 +20,14 @@ One tag, `vX.Y.Z`, releases both halves:
 
 ## Before tagging
 
-1. The version is the same in three places: `version` in the root `Cargo.toml`
+1. `CHANGELOG.md`: the release's section has its date (`## [0.1.0] - YYYY-MM-DD`, not
+   `Unreleased`); dist uses that section as the GitHub Release notes.
+2. The version is the same in three places: `version` in the root `Cargo.toml`
    (`[workspace.package]`), `version` in `plugin/orca-plugin.json`, and the tag. All are `0.1.0`
    today.
-2. `main` is green in CI, and `release.yml` is on `main` (it changes `.github/workflows`, so it is
+3. `main` is green in CI, and `release.yml` is on `main` (it changes `.github/workflows`, so it is
    pushed from a machine whose token has the `workflow` scope).
-3. Check the plan locally (no network, builds nothing):
+4. Check the plan locally (no network, builds nothing):
 
    ```sh
    cargo install cargo-dist --version 0.34.0 --locked   # the `dist` binary
@@ -34,7 +36,7 @@ One tag, `vX.Y.Z`, releases both halves:
 
    After changing `dist-workspace.toml`, run `dist generate` and commit `release.yml` with it:
    the release job fails when the two disagree.
-4. Optional, to see an archive: `dist build --tag v0.1.0 --artifacts=all --target
+5. Optional, to see an archive: `dist build --tag v0.1.0 --artifacts=all --target
    x86_64-unknown-linux-gnu` writes `target/distrib/`. Checked 2026-12-02 on crowpc-dev: the
    archive has the five files and `spyhop --version` prints `spyhop 0.1.0`.
 
