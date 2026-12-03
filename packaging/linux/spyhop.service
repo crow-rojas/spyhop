@@ -16,7 +16,9 @@ Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
 ProtectSystem=strict
-ProtectHome=yes
+# read-only, not yes: X11 window rules read the desktop user's ~/.Xauthority. PrivateTmp hides
+# /tmp/.X11-unix, so the agent reaches the X server on its abstract socket instead.
+ProtectHome=read-only
 PrivateTmp=yes
 
 [Install]

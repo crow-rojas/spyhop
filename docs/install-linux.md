@@ -29,6 +29,13 @@ if it should run without a login).
 device (the same file everywhere does that). `[machines.<name>.docker].socket` lists containers
 read-only; root reads it, a normal user needs the `docker` group.
 
+Window rules (`[machines.<name>.windows]`, X11 or KWin) need `[systemd].user` set to the desktop
+user. The agent reads that user's session from the user manager's environment:
+`systemctl --user show-environment` (as that user) should list `DISPLAY` (and `XAUTHORITY`) while
+they are logged in. Most desktops import it; if not, add
+`dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP` to the
+session's autostart. `/api/v1/health` shows `window_rules` with the reason when it cannot work.
+
 ## 2. systemd unit
 
 ```sh

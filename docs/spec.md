@@ -404,10 +404,23 @@ unchanged to a Unix socket backend is **UNVERIFIED** (the task 2 manual check se
   The documented `MoveWindowToDesktop` cannot be the fallback for other processes' windows
   (research note §14).
 - Linux X11: set `_NET_WM_DESKTOP` by sending a client message to the root window (EWMH), move
-  with `ConfigureWindow`, never `_NET_ACTIVE_WINDOW`. KWin (Wayland or X11): a small generated
-  script loaded through `org.kde.kwin.Scripting` that sets `window.desktops` and `window.output`
-  for matching windows (Plasma 6). Hyprland (`movetoworkspacesilent`) and Sway (`move container to
-  workspace`, `no_focus`) are later.
+  and resize with `_NET_MOVERESIZE_WINDOW` (`ConfigureWindow` when the WM lacks it), maximize with
+  `_NET_WM_STATE`, every request marked as from a pager (source 2); never `_NET_ACTIVE_WINDOW` or
+  `_NET_CURRENT_DESKTOP`. `exe` matches the process name behind `_NET_WM_PID` (`/proc/<pid>/comm`),
+  ignoring a `.exe` suffix so one rule serves Windows and Linux; `class` matches either `WM_CLASS`
+  string. Monitors are RandR `GetMonitors`, numbered from 1 left to right then top to bottom,
+  inside `_NET_WORKAREA`. The root agent finds the desktop session in the user manager's
+  environment (`DISPLAY`, `XAUTHORITY`, `XDG_CURRENT_DESKTOP`, what desktop sessions import with
+  `dbus-update-activation-environment --systemd`) and authenticates with that display's
+  `MIT-MAGIC-COOKIE-1`. It connects to the display's Unix socket, and to the abstract socket that
+  libxcb also tries. Linux polls every 5 s instead of following window events. Verified
+  2026-12-02 on Xvfb + openbox (CI and crowpc-dev): windows land on the rule's desktop and half,
+  the active window and current desktop do not change, and a second pass changes nothing.
+  KWin (Wayland or X11): a small generated script loaded through `org.kde.kwin.Scripting` that
+  sets `window.desktops`, the output and `frameGeometry` for matching windows (Plasma 6), skipping
+  `workspace.activeWindow`. **UNVERIFIED** on a real Plasma session: the script logic is tested in
+  Node against a mock `workspace`, and KWin's `exe` is approximated by `resourceName`. Hyprland
+  (`movetoworkspacesilent`) and Sway (`move container to workspace`, `no_focus`) are later.
 
 ## 9. Game mode
 
@@ -558,7 +571,7 @@ with an MIT project.
 | reqwest | 0.13.5 | MIT/Apache-2.0 | peer client for `/fleet` (rustls with aws-lc-rs, ISC/Apache-2.0; OS trust store through `rustls-platform-verifier`) |
 | windows | 0.101.0 | MIT/Apache-2.0 | Win32, COM, Task Scheduler |
 | winvd | 0.0.49 | MIT | Windows virtual desktops (Windows 11 24H2 26100.2605+; pulls `windows` 0.58, a second copy) |
-| x11rb | 0.14.0 | MIT/Apache-2.0 | X11/EWMH |
+| x11rb / x11rb-protocol | 0.14.0 | MIT/Apache-2.0 | X11/EWMH, RandR monitors (`randr` feature) |
 | rmcp | 3.12.1 | Apache-2.0 | official Rust MCP SDK; `transport-streamable-http-server` (tower service, `route_service` in axum) and `transport-io` (stdio) |
 | schemars | 1.2.3 | MIT | JSON Schemas of the MCP tools' input and output (what rmcp's `#[tool]` uses) |
 

@@ -295,6 +295,16 @@ because game mode reuses the Windows agent's process model.
 - Backend picked from `[machines.x.windows].backend` (`auto` reads `XDG_CURRENT_DESKTOP`).
 - Exit: on the office tower, the agent Chrome lands on desktop 2 without focus change.
 - Test: rule matching shared with task 7; manual check per backend.
+- Built 2026-12-02. The shared rule engine is `spyhop-core::windows` (first rule wins, all
+  matchers must match, the active window is never in the plan; task 7 reuses it). The X11 backend
+  is `spyhop-linux::x11`, KWin `spyhop-linux::kwin`, and the session and backend choice
+  `spyhop-linux::desktop`. The agent runs a pass every 5 s and reports `window_rules` in health.
+  Hyprland and Sway stay later, as spec §8 says. With no Linux desktop yet, X11 is tested on Xvfb
+  with openbox: in CI (`x11` job) and, by hand on crowpc-dev, on a private Xvfb display unpacked
+  in a scratch folder (never WSLg's `:0`). There the agent moved "Agents"/"Extraction" Chrome-like
+  windows to desktop 2, left and right halves, with the active window and current desktop
+  unchanged and no change on later passes. KWin is **UNVERIFIED** beyond its script running in
+  Node against a mock KWin. The exit check stays on the office tower.
 
 ## 11. Phone page
 
