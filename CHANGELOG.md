@@ -4,9 +4,33 @@ All notable changes to Spyhop are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Spyhop uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased
+## [0.1.1] - Unreleased
 
-The first release: one agent per machine, an Orca plugin and a phone page.
+The first published release: 0.1.0 was tagged, but its arm64 macOS build never got a runner, so it
+has no binaries. Everything listed under 0.1.0 is included.
+
+### Added
+
+- The Spyhop icon and logo (`assets/`): in the README, as the phone page's favicon and home
+  screen icon, as the Orca plugin's icon, and in `spyhop.exe`.
+- macOS install guide with a per-user LaunchAgent (no sudo). On macOS the default config is
+  `~/Library/Application Support/Spyhop/fleet.toml`.
+- Community files: contributing guide, Contributor Covenant code of conduct, security policy
+  (GitHub private vulnerability reporting), issue and pull request templates, and this changelog.
+- GitHub artifact attestations: every release archive has signed build provenance, checkable with
+  `gh attestation verify <file> --repo crow-rojas/spyhop`.
+
+### Changed
+
+- The aarch64 macOS binary is cross-compiled on GitHub's Intel macOS runner.
+- The release workflow's token is read-only, except in the jobs that create and announce the
+  release. Dependabot proposes weekly updates for crates and GitHub Actions.
+- The README has a quickstart with the installer one-liners.
+
+## [0.1.0] - 2026-12-02
+
+Tagged only: the release build did not finish, so there are no 0.1.0 binaries.
+The first version: one agent per machine, an Orca plugin and a phone page.
 
 ### Added
 
@@ -29,6 +53,8 @@ The first release: one agent per machine, an Orca plugin and a phone page.
 - An MCP server for coding agents (`fleet_status`, `unit_status`, `unit_logs`), read-only.
 - The phone page at `/`, which shows the fleet and toggles game mode.
 - Release archives for Linux, macOS and Windows, with shell and PowerShell installers, built with
-  dist.
+  dist. `spyhop.exe` carries its product name and version, and a
+  [code signing policy](docs/code-signing-policy.md) prepares Windows signing through SignPath.
 
-[0.1.0]: https://github.com/crow-rojas/spyhop/releases/tag/v0.1.0
+[0.1.1]: https://github.com/crow-rojas/spyhop/releases/tag/v0.1.1
+[0.1.0]: https://github.com/crow-rojas/spyhop/tree/v0.1.0
