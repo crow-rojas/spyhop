@@ -178,6 +178,7 @@ async fn machine_state<B: Backend>(app: &App<B>) -> MachineState {
         units: report.units,
         metrics,
         containers,
+        game_mode: None,
         errors,
     }
 }

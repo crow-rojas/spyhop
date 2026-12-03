@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 use std::future::Future;
 
 use crate::allowlist::UnitRef;
-use crate::api::{BackendStatus, Container, LogLine, UnitAction, UnitActionResult, UnitState};
+use crate::api::{
+    BackendStatus, Container, GameSignal, LogLine, PauseAction, UnitAction, UnitActionResult,
+    UnitState,
+};
 
 /// Units read in one pass, with what went wrong on the way.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -62,4 +65,27 @@ pub trait Backend: Send + Sync + 'static {
         unit: &UnitRef,
         action: UnitAction,
     ) -> impl Future<Output = Result<UnitActionResult, ControlError>> + Send;
+
+    /// Game detection's current sample (spec §9); `None` where this OS does not detect.
+    fn game_signal(&self) -> impl Future<Output = Option<GameSignal>> + Send {
+        async { None }
+    }
+
+    /// What game mode would pause now: running things that match this machine's
+    /// `[game_mode]` lists (active timers, running services, running tasks).
+    fn pause_targets(&self) -> impl Future<Output = Result<Vec<PauseAction>, String>> + Send {
+        async { Ok(Vec::new()) }
+    }
+
+    /// Does one pause step (stop a timer, freeze a service, end a task).
+    fn pause(&self, action: &PauseAction) -> impl Future<Output = Result<(), String>> + Send {
+        let _ = action;
+        async { Err("game mode cannot pause on this OS".to_owned()) }
+    }
+
+    /// Undoes one pause step (start the timer, thaw the service, run the task).
+    fn resume(&self, action: &PauseAction) -> impl Future<Output = Result<(), String>> + Send {
+        let _ = action;
+        async { Err("game mode cannot resume on this OS".to_owned()) }
+    }
 }

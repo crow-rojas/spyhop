@@ -51,6 +51,7 @@ fn fleet() -> Fleet {
             unit("orca-serve.service", false, "success"),
             unit("user:ci-node.timer", false, "success"),
         ],
+        game_mode: None,
         metrics: Some(Metrics {
             cpu_percent: 12.34,
             cpus: 8,

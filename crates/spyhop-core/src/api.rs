@@ -77,6 +77,9 @@ pub struct MachineState {
     /// daemon did not answer (the error is in `errors`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub containers: Option<Vec<Container>>,
+    /// Game mode on this machine; `None` when it takes no part (spec §9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_mode: Option<GameModeStatus>,
     /// Problems reading state (a manager that did not answer, ...). Empty when all is well.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<String>,
@@ -250,6 +253,98 @@ pub struct UnitActionResult {
     /// `None` while the job is still running (a long `oneshot` start, for instance).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<String>,
+}
+
+/// What one machine's game detection sees, sampled every 2 s on the `detect_on` machine
+/// (Windows, spec §9). Produced by the OS backend; judged by `game::is_game`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameSignal {
+    /// `SHQueryUserNotificationState` is D3D full screen, busy or presentation mode.
+    pub busy: bool,
+    /// Image name of the foreground window's process, e.g. `cs2.exe`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground_exe: Option<String>,
+    /// The foreground window covers its monitor (the shell and desktop excluded).
+    pub foreground_fullscreen: bool,
+}
+
+/// One thing game mode changed, recorded before it is done so `off` undoes exactly that.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PauseAction {
+    pub kind: PauseKind,
+    /// Unit as written in `fleet.toml` (`user:` kept), or the scheduled task's name.
+    pub unit: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PauseKind {
+    /// Linux: `StopUnit` on an active timer; undone with `StartUnit`.
+    StopTimer,
+    /// Linux: `FreezeUnit` on a running service; undone with `ThawUnit`.
+    Freeze,
+    /// Windows: Task Scheduler `Stop` on a running task; undone with `Run`.
+    EndTask,
+}
+
+/// `on`, `off`, or (the detecting machine) follow detection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GameModeSetting {
+    On,
+    Off,
+    Auto,
+}
+
+/// Body of `POST /api/v1/game-mode`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameModeRequest {
+    pub mode: GameModeSetting,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GameModeRole {
+    /// The `[game_mode].detect_on` machine: decides, and tells its peers.
+    Detector,
+    /// Pauses when the detector says so, for a lease the detector renews.
+    Peer,
+}
+
+/// Why game mode is in its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GameModeSource {
+    /// Detection decided (detector), or nothing has asked (peer).
+    Auto,
+    /// A person set `on` or `off` on the detector; it holds until set back to `auto`.
+    Manual,
+    /// The detector's lease (peer).
+    Peer,
+}
+
+/// `GET /api/v1/game-mode`, and the `game_mode` of `/machine` (spec §5, §9).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GameModeStatus {
+    pub role: GameModeRole,
+    /// `on` or `off` (never `auto`).
+    pub state: GameModeSetting,
+    pub source: GameModeSource,
+    /// The `detect_on` machine, so a client can send changes there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detector: Option<String>,
+    /// When `state` last changed, ms since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<u64>,
+    /// Peer: when the lease ends unless renewed, ms since the epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease_until_ms: Option<u64>,
+    /// What this machine paused and will restore.
+    pub paused: Vec<PauseAction>,
+    /// Pause or restore steps that failed, and peers that did not take the change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<String>,
 }
 
 /// Error body of every non-2xx answer.

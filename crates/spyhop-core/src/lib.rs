@@ -7,4 +7,5 @@ pub mod allowlist;
 pub mod api;
 pub mod backend;
 pub mod config;
+pub mod game;
 pub mod windows;
