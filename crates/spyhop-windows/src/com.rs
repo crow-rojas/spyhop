@@ -4,28 +4,33 @@
 //! COM on the calling thread, and time conversion for Task Scheduler's local dates.
 
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
 use windows::Win32::System::Variant::VariantTimeToSystemTime;
 
-/// COM initialized (multithreaded apartment) for as long as this lives on this thread.
-pub struct Com(bool);
+/// COM initialized (multithreaded apartment) on this thread, once, for the thread's lifetime.
+///
+/// It is never uninitialized: interface pointers (ours, and those winvd caches per thread)
+/// must be released before `CoUninitialize`, and blocking-pool threads are reused, so keeping the
+/// apartment for the thread's life is the safe choice (a first version that uninitialized on
+/// drop crashed releasing `ITaskService` afterwards, on the CI runner).
+pub struct Com;
+
+thread_local! {
+    static COM_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 impl Com {
     pub fn init() -> Com {
-        // SAFETY: plain FFI call; balanced by CoUninitialize in Drop when it succeeded
-        // (S_FALSE, already initialized on this thread, also needs the balancing call).
-        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        Com(hr.is_ok())
-    }
-}
-
-impl Drop for Com {
-    fn drop(&mut self) {
-        if self.0 {
-            // SAFETY: balances the successful CoInitializeEx above, on the same thread.
-            unsafe { CoUninitialize() };
-        }
+        COM_READY.with(|ready| {
+            if !ready.get() {
+                // SAFETY: plain FFI call, once per thread; an S_FALSE or RPC_E_CHANGED_MODE
+                // answer still leaves COM usable on this thread.
+                let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                ready.set(true);
+            }
+        });
+        Com
     }
 }
 
