@@ -118,8 +118,10 @@ test('restart posts to the machine serve URL, never the loopback seed, then poll
     'GET http://127.0.0.1:7307/api/v1/fleet'
   ])
 
-  // Units the agent does not mark controllable are refused before any request.
-  const before = calls.length
+  // Units the agent does not mark controllable are refused before any change is sent (an
+  // unknown machine costs one fleet poll first: the worker may have restarted).
+  const posts = () => calls.filter((c) => c.startsWith('POST')).length
+  const before = posts()
   await assert.rejects(
     worker.request('unit.restart', { machine: 'crowpc-dev', unit: 'orca-serve.service' }),
     /not a controllable unit/
@@ -128,7 +130,7 @@ test('restart posts to the machine serve URL, never the loopback seed, then poll
     worker.request('unit.restart', { machine: 'ghost', unit: 'mercado-merge.service' }),
     /not a controllable unit/
   )
-  assert.equal(calls.length, before)
+  assert.equal(posts(), before)
   await worker.deactivate()
 })
 
@@ -213,5 +215,18 @@ test('game mode commands explain when the detecting machine cannot be reached', 
   await assert.rejects(worker.command('spyhop.gameMode.toggle'), /decided on crowpc, which is not reachable/)
   agent({ 'http://127.0.0.1:7307/api/v1/fleet': [200, fleet] })
   await assert.rejects(worker.command('spyhop.gameMode.auto'), /No machine in the fleet has game mode/)
+  await worker.deactivate()
+})
+
+test('a restarted worker polls before refusing a machine an open panel still shows', async () => {
+  const asked = agent({
+    'http://127.0.0.1:7307/api/v1/fleet': [200, fleet],
+    'http://127.0.0.1:7307/api/v1/units/mercado-merge.service/logs?lines=60': [200, { unit: 'mercado-merge.service', lines: logLines }]
+  })
+  const worker = await mountWorker(main, { host: mockHost({ settings: { seedUrl: 'http://127.0.0.1:7307' } }) })
+  // No fleet.get first: the panel kept its fleet from before the worker restarted.
+  const logs = await worker.request('unit.logs', { machine: 'crowpc-dev', unit: 'mercado-merge.service', lines: 60 })
+  assert.equal(logs.lines.length, 2)
+  assert.ok(asked.includes('http://127.0.0.1:7307/api/v1/fleet'), asked.join(', '))
   await worker.deactivate()
 })

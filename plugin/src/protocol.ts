@@ -28,6 +28,17 @@ declare global {
     os: 'linux' | 'windows' | 'macos'
     version: string
     units: SpyhopUnit[]
+    /** CPU, memory, disks (crates/spyhop-core/src/api.rs `Metrics`). */
+    metrics?: {
+      cpu_percent: number
+      cpus: number
+      memory_total_bytes: number
+      memory_used_bytes: number
+      uptime_secs: number
+      load_average?: [number, number, number]
+    }
+    /** Docker containers, when `[docker]` is configured. */
+    containers?: { name: string; image: string; state: string; status: string; health?: string }[]
     /** Absent when this machine takes no part in game mode. */
     game_mode?: SpyhopGameMode
     errors?: string[]

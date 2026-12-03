@@ -196,7 +196,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('spyhop.gameMode.toggle', () => setGameMode((g) => (g.state === 'on' ? 'off' : 'on')))
   orca.commands.register('spyhop.gameMode.auto', () => setGameMode(() => 'auto'))
 
+  /** A restarted worker starts with no fleet while open panels still show one: poll once
+   *  before refusing a machine this worker has not seen yet. */
+  async function knows(machine: string): Promise<void> {
+    if (!view.machines.some((m) => m.name === machine)) await pollOnce()
+  }
+
   orca.panels.handle('unit.logs', async ({ machine, unit, lines }) => {
+    await knows(machine)
     const index = view.machines.findIndex((m) => m.name === machine)
     if (index < 0 || view.seedUrl === null) {
       throw Object.assign(new Error(`unknown machine ${machine}`), { code: 'invalid_params' })
@@ -218,6 +225,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('unit.restart', async ({ machine, unit }) => {
+    await knows(machine)
     const entry = view.machines.find((m) => m.name === machine)
     if (!entry?.machine?.units.some((u) => u.name === unit && u.controllable)) {
       throw Object.assign(new Error(`${unit} on ${machine} is not a controllable unit`), {

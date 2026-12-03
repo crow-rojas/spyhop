@@ -1,12 +1,15 @@
 # Spyhop Orca plugin
 
-A right-sidebar panel that shows the machines Spyhop agents watch: a tab per machine, its
-systemd units and timers (state, last and next run) and the selected unit's last 200 log lines.
+A right-sidebar panel that shows the machines Spyhop agents watch, built for a 320-400 px
+sidebar: the fleet with what needs attention first, each machine's services and timers (a service
+and its timer as one row, with next and last run), and a unit's detail with its log and Restart.
+Design and sources: [docs/panel-design.md](../docs/panel-design.md).
 
 - `worker/main.ts`: the plugin's worker. Orca runs it on the desktop machine; it polls
   `GET <Agent URL>/api/v1/fleet` every *Poll interval* seconds and answers the panel's
   `fleet.get`, `fleet.refresh` and `unit.logs` requests. Panels have no network of their own.
-- `src/panel.tsx`: the panel (Orca components, no build step). `src/protocol.ts` types both sides.
+- `src/panel.tsx`: the panel (Orca components, no build step); `src/model.ts` is its pure view
+  model (rows, statuses, summaries). `src/protocol.ts` types both sides.
 - `worker/health.ts`: the status bar traffic light and when to notify (pure rules, tested).
 - Access it asks for: its own settings and storage, and desktop notifications
   (`settings:own`, `storage:own`, `notifications:show`), plus one MCP server for agents
