@@ -66,6 +66,8 @@ pub fn version() -> String {
 fn read_routes<B: Backend>() -> Router<Arc<App<B>>> {
     Router::new()
         .route("/", get(page::index))
+        .route("/favicon.svg", get(page::favicon))
+        .route("/apple-touch-icon.png", get(page::touch_icon))
         .route("/api/v1/health", get(health::<B>))
         .route("/api/v1/machine", get(machine::<B>))
         .route("/api/v1/fleet", get(fleet::<B>))

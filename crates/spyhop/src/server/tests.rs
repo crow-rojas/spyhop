@@ -684,6 +684,30 @@ async fn phone_page_is_served_on_both_listeners() {
     );
 }
 
+#[tokio::test]
+async fn page_icons_are_served_on_both_listeners() {
+    for (path, content_type, body) in [
+        ("/favicon.svg", "image/svg+xml", page::FAVICON.as_bytes()),
+        ("/apple-touch-icon.png", "image/png", page::TOUCH_ICON),
+    ] {
+        for (name, router, req) in [
+            ("local", local(app()), get_local(path)),
+            ("tailnet", tailnet(app()), get_tailnet(path, Some(LOGIN))),
+        ] {
+            let res = router.oneshot(req).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "{name} {path}");
+            let h = res.headers();
+            assert_eq!(h["content-type"], content_type);
+            assert_eq!(h["content-security-policy"], "default-src 'none'");
+            assert_eq!(h["x-content-type-options"], "nosniff");
+            let got = res.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(&got[..], body, "{name} {path}");
+        }
+        assert!(page::INDEX.contains(&format!("href=\"{path}\"")), "{path}");
+    }
+    assert!(!page::FAVICON.contains("<script"), "an inert icon");
+}
+
 // --- tasks and windows routes (plan task 7) ---
 
 fn post_tailnet_empty(path: &str) -> Request<Body> {

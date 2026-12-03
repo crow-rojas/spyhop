@@ -9,6 +9,9 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 
 pub const INDEX: &str = include_str!("../../../../web/index.html");
+/// The page's icons: `assets/icon.svg` for browsers, a 180 px PNG of it for a phone's home screen.
+pub const FAVICON: &str = include_str!("../../../../assets/icon.svg");
+pub const TOUCH_ICON: &[u8] = include_bytes!("../../../../web/apple-touch-icon.png");
 
 /// SHA-256 of the page's inline `<style>` and `<script>`, base64. The test
 /// `phone_page_csp_hashes_match` recomputes them and prints the new values after an edit.
@@ -43,6 +46,34 @@ pub async fn index() -> Response {
         HeaderValue::from_static("no-referrer"),
     );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    res
+}
+
+pub async fn favicon() -> Response {
+    icon("image/svg+xml", FAVICON.as_bytes())
+}
+
+pub async fn touch_icon() -> Response {
+    icon("image/png", TOUCH_ICON)
+}
+
+/// A static image: cached for a day, and inert even if opened on its own.
+fn icon(content_type: &'static str, body: &'static [u8]) -> Response {
+    let mut res = body.into_response();
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'"),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("max-age=86400"),
+    );
     res
 }
 
