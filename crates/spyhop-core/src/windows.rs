@@ -24,6 +24,9 @@ pub struct WindowInfo {
     /// X11 `WM_CLASS` instance and class, Wayland app id, or Win32 class.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub classes: Vec<String>,
+    /// Windows AppUserModelID (`Chrome.UserData.Profile8`), when the window has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aumid: Option<String>,
     /// 1-based desktop; `None` when on all desktops or unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<u32>,
@@ -99,10 +102,17 @@ pub struct DisplayInfo {
     pub scale: Option<f32>,
 }
 
-/// Rules with their title regexes compiled once.
+/// Rules with their title and AppUserModelID regexes compiled once.
 #[derive(Debug, Clone)]
 pub struct Rules {
-    rules: Vec<(WindowRule, Option<Regex>)>,
+    rules: Vec<Compiled>,
+}
+
+#[derive(Debug, Clone)]
+struct Compiled {
+    rule: WindowRule,
+    title: Option<Regex>,
+    aumid: Option<Regex>,
 }
 
 impl Rules {
@@ -111,13 +121,17 @@ impl Rules {
         let rules = rules
             .iter()
             .map(|r| {
-                let re = r
-                    .title
-                    .as_deref()
-                    .map(Regex::new)
-                    .transpose()
-                    .map_err(|e| format!("rule {:?}: {e}", r.name))?;
-                Ok((r.clone(), re))
+                let compile = |re: &Option<String>| {
+                    re.as_deref()
+                        .map(Regex::new)
+                        .transpose()
+                        .map_err(|e| format!("rule {:?}: {e}", r.name))
+                };
+                Ok(Compiled {
+                    rule: r.clone(),
+                    title: compile(&r.title)?,
+                    aumid: compile(&r.aumid)?,
+                })
             })
             .collect::<Result<_, String>>()?;
         Ok(Rules { rules })
@@ -129,11 +143,12 @@ impl Rules {
 
     /// The first rule whose every matcher matches (spec §8: first rule wins). `exe` and `class`
     /// compare case-insensitively; `exe` ignores a `.exe` suffix on either side, so `chrome.exe`
-    /// in a shared rule also matches Linux's `chrome`.
+    /// in a shared rule also matches Linux's `chrome`. A window without an AppUserModelID never
+    /// matches an `aumid` rule.
     pub fn find(&self, w: &WindowInfo) -> Option<&WindowRule> {
         self.rules
             .iter()
-            .find(|(rule, re)| {
+            .find(|Compiled { rule, title, aumid }| {
                 let exe_ok = rule.exe.as_deref().is_none_or(|want| {
                     w.exe
                         .as_deref()
@@ -143,10 +158,13 @@ impl Rules {
                     .class
                     .as_deref()
                     .is_none_or(|want| w.classes.iter().any(|c| c.eq_ignore_ascii_case(want)));
-                let title_ok = re.as_ref().is_none_or(|re| re.is_match(&w.title));
-                exe_ok && class_ok && title_ok
+                let title_ok = title.as_ref().is_none_or(|re| re.is_match(&w.title));
+                let aumid_ok = aumid
+                    .as_ref()
+                    .is_none_or(|re| w.aumid.as_deref().is_some_and(|a| re.is_match(a)));
+                exe_ok && class_ok && title_ok && aumid_ok
             })
-            .map(|(rule, _)| rule)
+            .map(|c| &c.rule)
     }
 }
 
@@ -228,6 +246,7 @@ mod tests {
             exe: exe.map(Into::into),
             title: title.map(Into::into),
             class: class.map(Into::into),
+            aumid: None,
             desktop: Some(2),
             monitor: None,
             rect: None,
@@ -240,6 +259,7 @@ mod tests {
             title: title.into(),
             exe: Some(exe.into()),
             classes: vec![class.to_lowercase(), class.into()],
+            aumid: None,
             desktop: Some(1),
             geometry: None,
             active: false,
@@ -266,6 +286,36 @@ mod tests {
         assert!(
             rules.find(&term).is_none(),
             "title alone is not enough when exe is set"
+        );
+    }
+
+    #[test]
+    fn aumid_tells_chrome_profiles_apart() {
+        let mut extraction = rule("extraction", Some("chrome.exe"), None, None);
+        extraction.aumid = Some(r"\.UserData\.Profile8$".into());
+        let rules = Rules::new(&[extraction]).unwrap();
+        let mut run = window(
+            "1",
+            "Yapo - Google Chrome",
+            "chrome.exe",
+            "Chrome_WidgetWin_1",
+        );
+        run.aumid = Some("Chrome.UserData.Profile8".into());
+        let mut owner = run.clone();
+        owner.aumid = Some("Chrome.UserData.Profile4".into());
+        let mut unknown = run.clone();
+        unknown.aumid = None;
+        let mut profile80 = run.clone();
+        profile80.aumid = Some("Chrome.UserData.Profile80".into());
+        assert_eq!(rules.find(&run).unwrap().name, "extraction");
+        assert!(rules.find(&owner).is_none(), "another profile");
+        assert!(
+            rules.find(&unknown).is_none(),
+            "no AppUserModelID never matches"
+        );
+        assert!(
+            rules.find(&profile80).is_none(),
+            "anchored: Profile80 is not Profile8"
         );
     }
 

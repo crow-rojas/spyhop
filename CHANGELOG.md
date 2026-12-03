@@ -4,6 +4,16 @@ All notable changes to Spyhop are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Spyhop uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Window rules match `aumid`, a regex on the window's AppUserModelID (Windows). Chrome gives every
+  window of a profile the same one (`Chrome.UserData.Profile8` for `Profile 8`), so a rule now
+  catches all of a profile's windows, including the unnamed ones its extensions or a second launch
+  open, which a title rule missed. `/api/v1/windows` and `spyhop windows` list each window's
+  `aumid`.
+
 ## [0.1.1] - 2026-12-03
 
 The first release the release workflow publishes by itself.

@@ -252,7 +252,7 @@ because game mode reuses the Windows agent's process model.
   every 30 s. CI on `windows-latest`: a throwaway window is listed, placed and found where the
   rule says, with the foreground unchanged; a throwaway scheduled task (GitHub Actions only) is
   read, run (`exit-code 3`, failed), ended and deleted; and the desktop probe answers or fails
-  without hanging. The AppUserModelID check is not done (titles and exe only). Left: the live
+  without hanging. The AppUserModelID check was done on 2026-12-03 (rules match `aumid`, spec §8). Left: the live
   check on crowpc with the CTO (`docs/install-windows.md`).
 - Added 2026-12-02: `spyhop displays` (Windows and X11) lists displays as the OS numbers them, and
   refuses from session 0 / a hidden window station instead of printing the fake 1024x768; the

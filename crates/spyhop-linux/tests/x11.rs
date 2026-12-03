@@ -184,6 +184,7 @@ fn places_matching_windows_without_touching_focus() {
         exe: None,
         title: Some(title),
         class: Some("chromium".into()),
+        aumid: None,
         desktop: Some(2),
         monitor: Some(1),
         rect: Some(rect),

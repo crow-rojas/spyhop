@@ -6,7 +6,9 @@
 //!
 //! - Listed: visible, unowned, not tool windows, with a title; windows the shell cloaks because
 //!   they are on another virtual desktop are kept, windows an app cloaks are not.
-//! - `exe` is the process image name (`chrome.exe`), `classes` the Win32 class name.
+//! - `exe` is the process image name (`chrome.exe`), `classes` the Win32 class name, `aumid`
+//!   the window's AppUserModelID from its shell property store (Chrome sets one per profile,
+//!   `Chrome.UserData.Profile8`, before the window is shown).
 //! - Monitors are numbered as Windows numbers displays (`\\.\DISPLAY2` is 2, Settings >
 //!   Display); placement uses each monitor's work area (without the taskbar).
 //! - Placement is `SetWindowPos(SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER)` sized so the
@@ -27,10 +29,12 @@ use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
     MONITORINFOEXW, MonitorFromWindow,
 };
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindow,
     GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
@@ -39,7 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use crate::com::from_wide;
+use crate::com::{Com, from_wide};
 use crate::model::display_number;
 
 /// Geometry within this many pixels counts as already placed.
@@ -253,6 +257,7 @@ fn info(id: isize, fg: isize) -> Option<WindowInfo> {
             } else {
                 vec![class]
             },
+            aumid: aumid(h),
             desktop: None,
             geometry: frame(h),
             active: id == fg,
@@ -279,6 +284,23 @@ fn exe_name(h: HWND) -> Option<String> {
         ok.ok()?;
         let path = String::from_utf16_lossy(&buf[..len as usize]);
         path.rsplit(['\\', '/']).next().map(str::to_owned)
+    }
+}
+
+/// The window's own AppUserModelID, `None` when it has none (most windows: the shell then groups
+/// them by process, and an app-wide ID set on the process is not read here).
+fn aumid(h: HWND) -> Option<String> {
+    let _com = Com::init();
+    // SAFETY: plain COM calls on a window handle; the store and the PROPVARIANT release
+    // themselves on drop.
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(h).ok()?;
+        let value = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
+        if value.is_empty() {
+            return None;
+        }
+        let id = String::from_utf16_lossy(&windows::core::BSTR::try_from(&value).ok()?);
+        (!id.is_empty()).then_some(id)
     }
 }
 

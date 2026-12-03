@@ -172,6 +172,7 @@ impl X11 {
             title,
             exe,
             classes,
+            aumid: None,
             desktop,
             geometry: self.frame(w).ok(),
             active: active == Some(w),

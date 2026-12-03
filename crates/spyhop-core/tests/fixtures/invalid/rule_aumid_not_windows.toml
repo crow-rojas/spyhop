@@ -1,0 +1,11 @@
+# expect: machines.l.windows.rules[0].aumid: AppUserModelIDs are a Windows thing
+version = 1
+[auth]
+allow = ["owner@example.com"]
+[machines.l]
+os = "linux"
+url = "https://l.example.ts.net"
+[[machines.l.windows.rules]]
+name = "r"
+aumid = '\.UserData\.Profile8$'
+desktop = 2

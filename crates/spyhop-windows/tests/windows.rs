@@ -91,6 +91,7 @@ fn lists_and_places_a_window_without_changing_the_foreground() {
         exe: None,
         title: Some(format!("^Agents {tag}\\b")),
         class: Some("SpyhopTestWindow".into()),
+        aumid: None,
         desktop: None,
         monitor: Some(1),
         rect: Some(Rect::LeftHalf),

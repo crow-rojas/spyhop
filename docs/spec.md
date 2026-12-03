@@ -243,7 +243,7 @@ peers = ["crowpc-dev", "mac"]
   [[machines.crowpc.windows.rules]]
   name = "extraction-chrome"
   exe = "chrome.exe"
-  title = '^Extraction\b'
+  aumid = '\.UserData\.Profile8$' # every window of Chrome's "Profile 8" directory, named or not
   desktop = 2
   monitor = 1
   rect = "right-half"
@@ -400,13 +400,24 @@ present, must be the host of the machine's `url` (with or without `:443`) and `H
 ## 8. Window rules
 
 - Matching, in order, first rule wins: `exe` (process image name), `title` (regex on the window
-  title), optional `class` (Win32 class / `WM_CLASS`). For Chrome profiles the reliable key is the
-  window title: Chrome's "Name window" sets a title that shows in Alt+Tab and the taskbar
-  ([TheWindowsClub](https://www.thewindowsclub.com/how-to-name-chrome-windows-for-alttab-and-the-taskbar)),
-  and every Chrome profile window shares one browser process, so the process command line
-  (`--profile-directory="Profile 8"` in the "Chrome Extraction" task on crowpc) identifies only the
-  first profile launched. Per-window AppUserModelID per profile would be stronger (**UNVERIFIED**;
-  plan task 7 checks it).
+  title), optional `class` (Win32 class / `WM_CLASS`), and on Windows `aumid` (regex on the
+  window's AppUserModelID). Every Chrome profile window shares one browser process, so the
+  process command line (`--profile-directory="Profile 8"` in the "Chrome Extraction" task on
+  crowpc) identifies only the first profile launched, and not even that when Chrome was already
+  running. Window titles are `<page> - Google Chrome` without the profile
+  ([window_metadata_controller.cc](https://source.chromium.org/chromium/chromium/src/+/main:chrome/browser/ui/window_metadata/window_metadata_controller.cc)),
+  unless the window was named with Chrome's "Name window" (or `--new-window --window-name=X`).
+- Chrome profiles: the key is the AppUserModelID. Chrome sets it on every browser window in
+  `WM_CREATE`, before the window is shown, normal and popup windows alike (extensions'
+  `chrome.windows.create` included): `<User Data dir>.<profile dir>` keeping only letters,
+  digits and dots, so `Profile 8` is `Chrome.UserData.Profile8`, the Default profile plain
+  `Chrome` ([shell_integration_win.cc](https://source.chromium.org/chromium/chromium/src/+/main:chrome/browser/shell_integration_win.cc),
+  [browser_window_property_manager_win.cc](https://source.chromium.org/chromium/chromium/src/+/main:chrome/browser/ui/views/frame/browser_window_property_manager_win.cc)).
+  Verified on crowpc 2026-12-03: the Extraction window reads `Chrome.UserData.Profile8`, Agents
+  `Chrome.UserData.Profile9`. The agent reads it with `SHGetPropertyStoreForWindow` and
+  `PKEY_AppUserModel_ID` and lists it as `aumid`. Anchor the regex at the end
+  (`\.UserData\.Profile8$`): a per-user install may prefix or shorten the `Chrome` part, and
+  `Profile80` must not match. App, PWA and DevTools windows get `Chrome.<app>.<profile>` instead.
 - Triggers: a WinEvent hook (`EVENT_OBJECT_SHOW`, `EVENT_OBJECT_NAMECHANGE`) so a window is placed
   when it appears or when its title becomes the named one, plus a reconcile pass every 30 s and
   on `POST /windows/apply`.

@@ -44,7 +44,7 @@ peers = ["crowpc-dev", "mac"]
   [[machines.crowpc.windows.rules]]
   name = "extraction-chrome"
   exe = "chrome.exe"
-  title = '^Extraction\b'
+  aumid = '\.UserData\.Profile8$' # every window of Chrome's "Profile 8" directory, named or not
   desktop = 2
   monitor = 1
   rect = "right-half"

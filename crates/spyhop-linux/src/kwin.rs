@@ -184,6 +184,7 @@ mod tests {
             exe: Some("chrome.exe".into()),
             title: Some(title.into()),
             class: None,
+            aumid: None,
             desktop: Some(2),
             monitor: Some(1),
             rect,

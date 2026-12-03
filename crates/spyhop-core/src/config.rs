@@ -218,7 +218,8 @@ impl Backend {
     }
 }
 
-/// One window rule (spec §8). Matchers: `exe`, `title` (regex), `class`; at least one.
+/// One window rule (spec §8). Matchers: `exe`, `title` (regex), `class`, `aumid` (regex,
+/// Windows only); at least one.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowRule {
@@ -229,6 +230,11 @@ pub struct WindowRule {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class: Option<String>,
+    /// Regex on the window's AppUserModelID (Windows). Chrome gives every window of a profile
+    /// the same one, `Chrome.UserData.Profile8` for the `Profile 8` directory, so it tells
+    /// profiles apart where titles cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aumid: Option<String>,
     /// 1-based virtual desktop.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<u32>,

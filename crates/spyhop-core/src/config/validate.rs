@@ -218,7 +218,7 @@ fn machine(p: &mut Problems, fleet: &Fleet, name: &str, m: &Machine) {
         }
         let mut rule_names = BTreeMap::new();
         for (i, rule) in w.rules.iter().enumerate() {
-            window_rule(p, &format!("{}[{i}]", at("windows.rules")), rule);
+            window_rule(p, &format!("{}[{i}]", at("windows.rules")), rule, m.os);
             if let Some(first) = rule_names.insert(rule.name.as_str(), i) {
                 p.push(
                     format!("{}[{i}]", at("windows.rules")),
@@ -229,15 +229,15 @@ fn machine(p: &mut Problems, fleet: &Fleet, name: &str, m: &Machine) {
     }
 }
 
-fn window_rule(p: &mut Problems, at: &str, rule: &WindowRule) {
+fn window_rule(p: &mut Problems, at: &str, rule: &WindowRule, os: Os) {
     if rule.name.trim().is_empty() {
         p.push(at, "a rule needs a name");
     }
-    if rule.exe.is_none() && rule.title.is_none() && rule.class.is_none() {
+    if rule.exe.is_none() && rule.title.is_none() && rule.class.is_none() && rule.aumid.is_none() {
         p.push(
             at,
             format!(
-                "rule {:?} has no matcher; set exe, title or class",
+                "rule {:?} has no matcher; set exe, title, class or aumid",
                 rule.name
             ),
         );
@@ -247,10 +247,18 @@ fn window_rule(p: &mut Problems, at: &str, rule: &WindowRule) {
             p.push(format!("{at}.{field}"), "empty");
         }
     }
-    if let Some(title) = &rule.title
-        && let Err(e) = regex::Regex::new(title)
-    {
-        p.push(format!("{at}.title"), format!("invalid regex: {e}"));
+    for (field, re) in [("title", &rule.title), ("aumid", &rule.aumid)] {
+        if let Some(re) = re
+            && let Err(e) = regex::Regex::new(re)
+        {
+            p.push(format!("{at}.{field}"), format!("invalid regex: {e}"));
+        }
+    }
+    if rule.aumid.is_some() && os != Os::Windows {
+        p.push(
+            format!("{at}.aumid"),
+            format!("AppUserModelIDs are a Windows thing; {os} windows have none"),
+        );
     }
     if rule.desktop.is_none() && rule.monitor.is_none() && rule.rect.is_none() {
         p.push(
