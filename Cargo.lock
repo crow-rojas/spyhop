@@ -1858,6 +1858,7 @@ name = "spyhop"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "base64",
  "clap",
  "gethostname",
  "http-body-util",
@@ -1866,6 +1867,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "spyhop-core",
  "spyhop-linux",
  "sysinfo",

@@ -645,3 +645,36 @@ async fn mcp_is_not_on_the_tailnet_listener() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn phone_page_is_served_on_both_listeners() {
+    for (name, router, req) in [
+        ("local", local(app()), get_local("/")),
+        ("tailnet", tailnet(app()), get_tailnet("/", Some(LOGIN))),
+    ] {
+        let res = router.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{name}");
+        let h = res.headers();
+        assert_eq!(h["content-type"], "text/html; charset=utf-8");
+        let csp = h["content-security-policy"].to_str().unwrap();
+        assert!(csp.starts_with("default-src 'none'"), "{csp}");
+        assert!(csp.contains("connect-src 'self'") && csp.contains("frame-ancestors 'none'"));
+        assert!(!csp.contains("unsafe"), "{csp}");
+        assert_eq!(h["x-content-type-options"], "nosniff");
+        let body = res.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], page::INDEX.as_bytes(), "{name}");
+    }
+    // Same guards as the API: no login on the tailnet, a foreign Host locally.
+    assert_eq!(
+        send(tailnet(app()), get_tailnet("/", None)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let req = Request::get("/")
+        .header("host", "evil.example")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        send(local(app()), req).await.0,
+        StatusCode::MISDIRECTED_REQUEST
+    );
+}

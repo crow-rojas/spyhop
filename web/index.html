@@ -1,0 +1,236 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Cristóbal Rojas -->
+<!-- Spyhop phone page (plan task 11): one file, no build, served at / by every agent. It reads the
+     same /api/v1/fleet the plugin reads, from the agent that served it. The inline style and
+     script are pinned by hash in the agent's Content-Security-Policy: after editing either,
+     run `cargo test -p spyhop phone_page` and copy the hashes it prints into server/page.rs. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Spyhop</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1b1f24;--muted:#5d6670;--line:#e2e5e9;--ok:#1f9d55;--warn:#c98a04;--bad:#d1372e;--idle:#8a939c;--accent:#2f6fde}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1a1f25;--text:#e7eaee;--muted:#9aa4ae;--line:#2a3139;--ok:#3cc47a;--warn:#e6a92a;--bad:#f0594f;--idle:#6b747d;--accent:#6c9cf0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px max(16px,env(safe-area-inset-right)) 32px max(16px,env(safe-area-inset-left))}
+main{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+header{display:flex;align-items:center;gap:14px;padding:4px 0 8px}
+.light{width:44px;height:44px;border-radius:50%;background:var(--idle);flex:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--idle) 25%,transparent)}
+.light.success{background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 25%,transparent)}
+.light.warning{background:var(--warn);box-shadow:0 0 0 4px color-mix(in srgb,var(--warn) 25%,transparent)}
+.light.danger{background:var(--bad);box-shadow:0 0 0 4px color-mix(in srgb,var(--bad) 25%,transparent)}
+h1{font-size:20px;margin:0}
+h2{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 8px}
+.sub{color:var(--muted);font-size:13px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+ul{list-style:none;margin:0;padding:0}
+li{padding:8px 0;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px;row-gap:2px;align-items:baseline}
+li:first-child{border-top:none}
+.name{font-weight:600;flex:0 1 auto;overflow-wrap:anywhere}
+.detail{color:var(--muted);font-size:13px;flex:1 1 14em;text-align:right;overflow-wrap:anywhere}
+.bad{color:var(--bad)}.warn{color:var(--warn)}.ok{color:var(--ok)}
+.buttons{display:flex;gap:8px;margin-top:10px}
+button{flex:1;font:inherit;font-weight:600;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.5}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div id="light" class="light" role="img" aria-label="Fleet status unknown"></div>
+    <div>
+      <h1 id="headline">Fleet</h1>
+      <div id="updated" class="sub">Loading…</div>
+    </div>
+  </header>
+  <section id="problems-card" hidden>
+    <h2>Needs attention</h2>
+    <ul id="problems"></ul>
+  </section>
+  <section id="game-card" hidden>
+    <h2>Game mode</h2>
+    <div id="game-state"></div>
+    <div class="buttons">
+      <button type="button" data-mode="on">On</button>
+      <button type="button" data-mode="off">Off</button>
+      <button type="button" data-mode="auto">Auto</button>
+    </div>
+    <div id="game-error" class="sub bad" hidden></div>
+  </section>
+  <section>
+    <h2>Machines</h2>
+    <ul id="machines"></ul>
+  </section>
+</main>
+<script>
+"use strict";
+// Text only: every value from the agent goes in with textContent, never as HTML.
+const POLL_MS = 15000;
+// A timer whose next run is this far in the past has missed it (same rule as the plugin).
+const MISSED_GRACE_MS = 5 * 60 * 1000;
+const $ = (id) => document.getElementById(id);
+let timer = null;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function row(name, detail, detailClass) {
+  const li = el("li");
+  li.append(el("span", "name", name), el("span", "detail " + (detailClass || ""), detail));
+  return li;
+}
+
+async function getJson(path, init) {
+  const res = await fetch(path, Object.assign({ cache: "no-store", headers: { accept: "application/json" } }, init));
+  let body = null;
+  try { body = await res.json(); } catch (_) { /* not JSON */ }
+  if (!res.ok) {
+    const err = new Error("HTTP " + res.status + (body && body.error ? ": " + body.error : ""));
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+// The plugin's traffic light rules (plugin/worker/health.ts), for one answer.
+function assess(fleet, now) {
+  const problems = [];
+  for (const m of fleet.machines) {
+    if (!m.reachable || !m.machine) {
+      problems.push({ bad: true, name: m.name, detail: "unreachable" + (m.error ? ": " + m.error : "") });
+      continue;
+    }
+    for (const u of m.machine.units) {
+      if (u.failed) {
+        const why = u.result && u.result !== "success" ? u.result : u.active_state;
+        problems.push({ bad: true, name: m.name + ": " + u.name, detail: "failed (" + why + ")" });
+      } else if (u.name.endsWith(".timer") && u.active_state === "active" &&
+                 u.next_elapse_usec !== undefined && u.next_elapse_usec / 1000 < now - MISSED_GRACE_MS) {
+        problems.push({ bad: false, name: m.name + ": " + u.name, detail: "missed its run" });
+      }
+    }
+    for (const e of m.machine.errors || []) problems.push({ bad: false, name: m.name, detail: e });
+  }
+  return problems;
+}
+
+function setLight(tone, label) {
+  $("light").className = "light " + tone;
+  $("light").setAttribute("aria-label", label);
+}
+
+function machineDetail(m) {
+  if (!m.reachable || !m.machine) return [m.error ? "unreachable: " + m.error : "unreachable", "bad"];
+  const s = m.machine;
+  const failed = s.units.filter((u) => u.failed).length;
+  const parts = [];
+  parts.push(failed > 0 ? failed + " failed" : s.units.length + " units ok");
+  if (s.metrics) {
+    parts.push("CPU " + Math.round(s.metrics.cpu_percent) + "%");
+    if (s.metrics.memory_total_bytes > 0) {
+      parts.push("mem " + Math.round(100 * s.metrics.memory_used_bytes / s.metrics.memory_total_bytes) + "%");
+    }
+  }
+  if (s.containers) {
+    const up = s.containers.filter((c) => c.state === "running").length;
+    parts.push(up + "/" + s.containers.length + " containers");
+  }
+  return [parts.join(" · "), failed > 0 ? "bad" : ""];
+}
+
+function render(fleet, gameOn) {
+  const problems = assess(fleet, Date.now());
+  if (gameOn) problems.push({ bad: false, name: "Game mode", detail: "on: heavy work is paused" });
+  const bad = problems.filter((p) => p.bad).length;
+  const tone = bad > 0 ? "danger" : problems.length > 0 ? "warning" : "success";
+  setLight(tone, tone === "success" ? "Fleet OK" : problems.length + " problem(s)");
+  $("headline").textContent = problems.length === 0 ? "All good" : problems.length + (problems.length === 1 ? " problem" : " problems");
+  $("updated").textContent = "Updated " + new Date().toLocaleTimeString() + " · from " + (fleet.machines[0] ? fleet.machines[0].name : location.host);
+
+  $("problems-card").hidden = problems.length === 0;
+  $("problems").replaceChildren(...problems.map((p) => row(p.name, p.detail, p.bad ? "bad" : "warn")));
+  $("machines").replaceChildren(...fleet.machines.map((m) => {
+    const [detail, cls] = machineDetail(m);
+    return row(m.name, detail, cls);
+  }));
+}
+
+// Game mode exists from plan task 8 on; until an agent serves /api/v1/game-mode the card stays
+// hidden. Changing it works only through the tailnet URL (the loopback listener is read-only).
+let game = null;
+async function readGame() {
+  try {
+    game = await getJson("/api/v1/game-mode");
+  } catch (_) {
+    // 404: this agent has no game mode yet. Other errors show on the next poll's light.
+    game = null;
+  }
+  renderGame();
+  return game && game.state === "on";
+}
+
+function renderGame() {
+  $("game-card").hidden = game === null;
+  if (game === null) return;
+  const source = game.source ? " (" + game.source + ")" : "";
+  $("game-state").textContent = (game.state === "on" ? "On" : "Off") + source;
+  for (const b of document.querySelectorAll("#game-card button")) {
+    const mode = b.dataset.mode;
+    b.setAttribute("aria-pressed", String(mode === "auto" ? game.source === "auto" : game.source !== "auto" && game.state === mode));
+  }
+}
+
+async function setGame(mode) {
+  const buttons = document.querySelectorAll("#game-card button");
+  buttons.forEach((b) => { b.disabled = true; });
+  $("game-error").hidden = true;
+  try {
+    game = await getJson("/api/v1/game-mode", {
+      method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify({ mode })
+    });
+    renderGame();
+    poll();
+  } catch (e) {
+    $("game-error").textContent = "Could not set game mode: " + e.message;
+    $("game-error").hidden = false;
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
+async function poll() {
+  clearTimeout(timer);
+  try {
+    const [fleet, gameOn] = await Promise.all([getJson("/api/v1/fleet"), readGame()]);
+    render(fleet, gameOn);
+  } catch (e) {
+    setLight("danger", "Cannot reach the agent");
+    $("headline").textContent = "Cannot reach the agent";
+    $("updated").textContent = e.message + " · " + new Date().toLocaleTimeString();
+  }
+  if (!document.hidden) timer = setTimeout(poll, POLL_MS);
+}
+
+for (const b of document.querySelectorAll("#game-card button")) {
+  b.addEventListener("click", () => setGame(b.dataset.mode));
+}
+// A phone tab in the background does not poll; coming back polls at once.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearTimeout(timer); else poll();
+});
+poll();
+</script>
+</body>
+</html>

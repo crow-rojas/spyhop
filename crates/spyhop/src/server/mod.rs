@@ -13,6 +13,7 @@
 //! `GET /api/v1/fleet` fans out to the peers' tailnet URLs on either listener (spec §5).
 
 mod guard;
+mod page;
 
 use std::sync::Arc;
 
@@ -58,6 +59,7 @@ pub fn version() -> String {
 
 fn read_routes<B: Backend>() -> Router<Arc<App<B>>> {
     Router::new()
+        .route("/", get(page::index))
         .route("/api/v1/health", get(health::<B>))
         .route("/api/v1/machine", get(machine::<B>))
         .route("/api/v1/fleet", get(fleet::<B>))
