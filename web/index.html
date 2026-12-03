@@ -56,7 +56,7 @@ button:disabled{opacity:.5}
   <section id="game-card" hidden>
     <h2>Game mode</h2>
     <div id="game-state"></div>
-    <div class="buttons">
+    <div id="game-buttons" class="buttons">
       <button type="button" data-mode="on">On</button>
       <button type="button" data-mode="off">Off</button>
       <button type="button" data-mode="auto">Auto</button>
@@ -165,8 +165,8 @@ function render(fleet, gameOn) {
   }));
 }
 
-// Game mode exists from plan task 8 on; until an agent serves /api/v1/game-mode the card stays
-// hidden. Changing it works only through the tailnet URL (the loopback listener is read-only).
+// Game mode (plan task 8): hidden where the agent answers 404 (no part in game mode). Buttons
+// show on the deciding machine only; changing it works only through the tailnet URL.
 let game = null;
 async function readGame() {
   try {
@@ -182,11 +182,20 @@ async function readGame() {
 function renderGame() {
   $("game-card").hidden = game === null;
   if (game === null) return;
-  const source = game.source ? " (" + game.source + ")" : "";
-  $("game-state").textContent = (game.state === "on" ? "On" : "Off") + source;
+  const on = game.state === "on";
+  const paused = game.paused && game.paused.length ? ", " + game.paused.length + " paused here" : "";
+  let text;
+  if (game.role === "detector") {
+    text = (on ? "On" : "Off") + (game.source === "manual" ? " (by hand)" : " (automatic)") + paused;
+  } else {
+    // A peer only follows the detector's lease: changes are made where it is decided.
+    text = (on ? "On" : "Off") + paused + " · decided on " + (game.detector || "the detecting machine");
+  }
+  $("game-state").textContent = text;
+  $("game-buttons").hidden = game.role !== "detector";
   for (const b of document.querySelectorAll("#game-card button")) {
     const mode = b.dataset.mode;
-    b.setAttribute("aria-pressed", String(mode === "auto" ? game.source === "auto" : game.source !== "auto" && game.state === mode));
+    b.setAttribute("aria-pressed", String(mode === "auto" ? game.source === "auto" : game.source === "manual" && game.state === mode));
   }
 }
 

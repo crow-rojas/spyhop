@@ -13,7 +13,7 @@ pub const INDEX: &str = include_str!("../../../../web/index.html");
 /// SHA-256 of the page's inline `<style>` and `<script>`, base64. The test
 /// `phone_page_csp_hashes_match` recomputes them and prints the new values after an edit.
 const STYLE_SHA256: &str = "msIRxwh3ff5BK4AnXVcOxxCk6l7dsNzZoI2P4FTCgAI=";
-const SCRIPT_SHA256: &str = "KkeTiFqDEEguuHUCTq508nzo72OfSCtd3SIsPcsn+P8=";
+const SCRIPT_SHA256: &str = "uNPenY+DecBkiKu+buzNF3z60MjmGEOqp01mra+Q1no=";
 
 fn csp() -> String {
     format!(
