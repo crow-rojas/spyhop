@@ -302,6 +302,17 @@ because game mode reuses the Windows agent's process model.
   machines, failed units, game mode toggle; polls the same `/api/v1/fleet`.
 - Exit: opens on the phone over Tailscale and toggles game mode.
 - Test: a smoke test that `/` serves the embedded file; manual check on the phone.
+- Built 2026-12-02 without the toggle's backend: game mode is plan task 8, so the page shows its
+  card (On/Off/Auto, `POST /api/v1/game-mode {mode}`) only once the agent answers
+  `GET /api/v1/game-mode`, and the exit's toggle waits for task 8. The page shows the traffic
+  light with the plugin's rules (`plugin/worker/health.ts`), the problems behind it and each
+  machine with CPU, memory and containers. Added while building it: a Content-Security-Policy that
+  allows only the page's own inline style and script by SHA-256 and connections to its own origin
+  (a test recomputes the hashes), `nosniff`, `no-referrer`, and values inserted with `textContent`
+  only. Checked on crowpc-dev in headless Chrome at phone width (no window): the page ran under its
+  CSP against two hand-run agents, with live and dead peers, and against a stub with the spec's
+  game-mode shape, the card rendered "On (manual)". Not checked: the phone over Tailscale (needs
+  task 2's serve setup).
 
 ## 12. Release and catalog listing
 
