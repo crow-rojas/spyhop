@@ -81,9 +81,9 @@ After the release exists:
    `"changelog"` if wanted. Seen 2026-12-02 at `b1de570`: version `0.1.0`, `trusted-worker`,
    `minimumOrca` `1.4.276`, panels, one command, a status bar item, the `spyhop` MCP server,
    capabilities `settings:own`, `storage:own`, `notifications:show`.
-3. Images are optional and not made yet: an icon (square PNG/WEBP, at least 128×128, at most
-   256 KB), a cover (at least 800×500, at most 1 MB) and up to six screenshots (at least
-   1280×800), declared in `plugin/orca-plugin.json` (`icon`, `cover`, `screenshots`). Screenshots
+3. Images: the icon is `plugin/assets/icon.png` (512 px, from `assets/icon.svg`), declared as
+   `icon` in `plugin/orca-plugin.json`. A cover (at least 800×500, at most 1 MB) and up to six
+   screenshots (at least 1280×800) are optional and not made yet (`cover`, `screenshots`). Screenshots
    come from `orca plugin shot` in the desktop app, against a published agent.
 4. Exit check: on a clean Orca, `orca plugin install crow-rojas/spyhop` (or **Install** from the
    catalog) installs it, and the panel shows the fleet once **Agent URL** is set.

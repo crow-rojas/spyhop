@@ -7,6 +7,7 @@
   "description": "Watch over the machines your coding agents run on: systemd units, timers and their logs.",
   "license": "MIT",
   "repository": "https://github.com/crow-rojas/spyhop",
+  "icon": "assets/icon.png",
   "engines": {
     "orca": ">=1.4.276"
   },
