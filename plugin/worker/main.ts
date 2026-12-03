@@ -9,6 +9,8 @@ import '../src/protocol'
 import { ALERTS_KEY, alertStep, assess, notification, parseAlerts } from './health'
 
 const FETCH_TIMEOUT_MS = 5000
+/** The agent waits up to 5 s for a unit's job to finish before it answers. */
+const ACTION_TIMEOUT_MS = 12000
 const DEFAULT_POLL_SECONDS = 15
 const MIN_POLL_SECONDS = 5
 const DEFAULT_LOG_LINES = 200
@@ -34,9 +36,10 @@ function pollSeconds(value: unknown): number {
     : DEFAULT_POLL_SECONDS
 }
 
-async function getJson(url: string): Promise<unknown> {
+async function getJson(url: string, init: { method?: 'POST'; timeoutMs?: number } = {}): Promise<unknown> {
   const response = await fetch(url, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    method: init.method ?? 'GET',
+    signal: AbortSignal.timeout(init.timeoutMs ?? FETCH_TIMEOUT_MS),
     headers: { accept: 'application/json' }
   })
   if (!response.ok) {
@@ -161,6 +164,37 @@ export default function activate(orca: OrcaWorkerApi): void {
     } catch (error) {
       throw Object.assign(new Error(describe(error)), { code: 'unavailable' })
     }
+  })
+
+  orca.panels.handle('unit.restart', async ({ machine, unit }) => {
+    const entry = view.machines.find((m) => m.name === machine)
+    if (!entry?.machine?.units.some((u) => u.name === unit && u.controllable)) {
+      throw Object.assign(new Error(`${unit} on ${machine} is not a controllable unit`), {
+        code: 'invalid_params'
+      })
+    }
+    // Always the machine's own serve URL, even for the seed machine: changes exist only on the
+    // tailnet listener, and the seed URL may be the read-only loopback one.
+    const base = normalizeUrl(entry.url)
+    if (base === null) {
+      throw Object.assign(new Error(`machine ${machine} has no usable url`), { code: 'invalid_params' })
+    }
+    let result: SpyhopUnitActionResult
+    try {
+      result = (await getJson(`${base}/api/v1/units/${encodeURIComponent(unit)}/restart`, {
+        method: 'POST',
+        timeoutMs: ACTION_TIMEOUT_MS
+      })) as SpyhopUnitActionResult
+    } catch (error) {
+      const text =
+        error instanceof Error && error.name === 'TimeoutError'
+          ? `no answer in ${ACTION_TIMEOUT_MS / 1000} s`
+          : describe(error)
+      throw Object.assign(new Error(text), { code: 'unavailable' })
+    }
+    orca.log(`restart ${unit} on ${machine}: ${result.result ?? 'queued'}`)
+    void pollOnce()
+    return result
   })
 
   orca.settings.onDidChange(() => {

@@ -91,3 +91,60 @@ test('unit logs go to the seed for the answering machine, with the unit name enc
   )
   await worker.deactivate()
 })
+
+test('restart posts to the machine serve URL, never the loopback seed, then polls again', async () => {
+  const calls: string[] = []
+  const restarted = { unit: 'mercado-merge.service', action: 'restart', job: '/org/freedesktop/systemd1/job/7', result: 'done' }
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input)
+    calls.push(`${init?.method ?? 'GET'} ${url}`)
+    const body =
+      url === 'https://crowpc-dev.tailnet.ts.net/api/v1/units/mercado-merge.service/restart'
+        ? restarted
+        : url === 'http://127.0.0.1:7307/api/v1/fleet'
+          ? fleet
+          : null
+    if (body === null) throw new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED') })
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  const worker = await mountWorker(main, { host: mockHost({ settings: { seedUrl: 'http://127.0.0.1:7307' } }) })
+  await worker.request('fleet.get')
+  const result = await worker.request('unit.restart', { machine: 'crowpc-dev', unit: 'mercado-merge.service' })
+  assert.deepEqual(result, restarted)
+  await worker.request('fleet.get')
+  assert.deepEqual(calls.slice(0, 3), [
+    'GET http://127.0.0.1:7307/api/v1/fleet',
+    'POST https://crowpc-dev.tailnet.ts.net/api/v1/units/mercado-merge.service/restart',
+    'GET http://127.0.0.1:7307/api/v1/fleet'
+  ])
+
+  // Units the agent does not mark controllable are refused before any request.
+  const before = calls.length
+  await assert.rejects(
+    worker.request('unit.restart', { machine: 'crowpc-dev', unit: 'orca-serve.service' }),
+    /not a controllable unit/
+  )
+  await assert.rejects(
+    worker.request('unit.restart', { machine: 'ghost', unit: 'mercado-merge.service' }),
+    /not a controllable unit/
+  )
+  assert.equal(calls.length, before)
+  await worker.deactivate()
+})
+
+test('a refused restart carries the agent reason', async () => {
+  agent({
+    'https://a.ts.net/api/v1/fleet': [200, fleet],
+    'https://crowpc-dev.tailnet.ts.net/api/v1/units/mercado-chileautos.timer/restart': [
+      403,
+      { error: 'unit is not in control' }
+    ]
+  })
+  const worker = await mountWorker(main, { host: mockHost({ settings: { seedUrl: 'https://a.ts.net' } }) })
+  await worker.request('fleet.get')
+  await assert.rejects(
+    worker.request('unit.restart', { machine: 'crowpc-dev', unit: 'mercado-chileautos.timer' }),
+    /HTTP 403: unit is not in control/
+  )
+  await worker.deactivate()
+})

@@ -33,6 +33,8 @@ const tab = atom('tab', '', { persist: 'plugin' })
 /** `machine/unit` of the selected row; null when none. */
 const selected = atom<{ machine: string; unit: string } | null>(null)
 const logs = atom<{ key: string; text: string; error: string | null } | null>(null)
+/** The last restart asked from this panel, keyed `machine/unit`. */
+const action = atom<{ key: string; state: 'running' | 'done' | 'error'; text: string } | null>(null)
 
 export function setup(ctx: PanelContext): void {
   ctx.subscriptions.push(plugin.on('fleet.changed', (next) => set(view, next)))
@@ -55,6 +57,29 @@ async function showLogs(machine: string, unit: string): Promise<void> {
   } catch (error) {
     set(logs, { key, text: '', error: error instanceof Error ? error.message : String(error) })
   }
+}
+
+async function restart(machine: string, unit: string): Promise<void> {
+  const key = `${machine}/${unit}`
+  set(action, { key, state: 'running', text: `Restarting ${unit}…` })
+  try {
+    const answer = await plugin.request('unit.restart', { machine, unit })
+    set(action, { key, state: 'done', text: restartOutcome(answer) })
+  } catch (error) {
+    set(action, {
+      key,
+      state: 'error',
+      text: `Restart failed: ${error instanceof Error ? error.message : String(error)}`
+    })
+  }
+  // The log now ends with the restart.
+  if (read(selected)?.machine === machine && read(selected)?.unit === unit) void showLogs(machine, unit)
+}
+
+export function restartOutcome(r: SpyhopUnitActionResult): string {
+  if (r.result === undefined) return `Restart of ${r.unit} queued; still running.`
+  if (r.result === 'done') return `Restarted ${r.unit}.`
+  return `Restart of ${r.unit} ended: ${r.result}.`
 }
 
 export function formatLogs(lines: SpyhopLogLine[]): string {
@@ -115,6 +140,9 @@ function MachineView({ entry }: { entry: SpyhopFleetEntry }) {
   const sel = read(selected)
   const shown = read(logs)
   const selectedHere = sel && sel.machine === entry.name ? sel.unit : null
+  const selectedUnit = selectedHere ? machine.units.find((u) => u.name === selectedHere) : undefined
+  const last = read(action)
+  const act = last && selectedHere && last.key === `${entry.name}/${selectedHere}` ? last : null
   return (
     <Stack gap="sm">
       <Row gap="xs">
@@ -142,6 +170,24 @@ function MachineView({ entry }: { entry: SpyhopFleetEntry }) {
           if (keys[0]) void showLogs(entry.name, keys[0])
         }}
       />
+      {selectedUnit?.controllable ? (
+        <Row gap="sm">
+          <Button
+            variant="outline"
+            tone="warning"
+            icon="refresh"
+            disabled={act?.state === 'running'}
+            onPress={() => restart(entry.name, selectedUnit.name)}
+          >
+            {`Restart ${selectedUnit.name}`}
+          </Button>
+          {act ? (
+            <Text size="xs" tone={act.state === 'error' ? 'danger' : undefined} muted={act.state !== 'error'}>
+              {act.text}
+            </Text>
+          ) : null}
+        </Row>
+      ) : null}
       {selectedHere && shown?.key === `${entry.name}/${selectedHere}` ? (
         shown.error ? (
           <Callout tone="danger" title={`Logs of ${selectedHere}`}>

@@ -44,6 +44,14 @@ declare global {
     message: string
     cursor: string
   }
+  /** `POST /api/v1/units/{unit}/restart`: the job systemd queued, and its result when it
+   *  finished within the agent's wait (absent while it still runs). */
+  type SpyhopUnitActionResult = {
+    unit: string
+    action: 'start' | 'stop' | 'restart'
+    job: string
+    result?: string
+  }
   /** What the panel draws: the last poll, rebuilt from scratch by every poll. */
   type SpyhopFleetView = {
     /** The `seedUrl` setting; null when unset. */
@@ -66,6 +74,11 @@ declare module 'orca' {
     'unit.logs': {
       input: { machine: string; unit: string; lines?: number }
       output: { unit: string; lines: SpyhopLogLine[] }
+    }
+    /** Restarts a controllable unit through its machine's serve URL, then polls again. */
+    'unit.restart': {
+      input: { machine: string; unit: string }
+      output: SpyhopUnitActionResult
     }
   }
   interface PluginPanelEvents {
