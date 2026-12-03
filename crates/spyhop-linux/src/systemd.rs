@@ -112,6 +112,12 @@ impl Systemd {
         self.conn.clone()
     }
 
+    /// The manager's environment (`KEY=value`); for the user manager this holds what the desktop
+    /// session imported (`DISPLAY`, `XAUTHORITY`, `XDG_CURRENT_DESKTOP`, ...).
+    pub async fn environment(&self) -> zbus::Result<Vec<String>> {
+        ManagerProxy::new(&self.conn).await?.environment().await
+    }
+
     /// The manager's version; Beszel's "does systemd answer on this bus" probe.
     pub async fn version(&self) -> zbus::Result<String> {
         ManagerProxy::new(&self.conn).await?.version().await

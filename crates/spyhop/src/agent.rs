@@ -28,7 +28,8 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
         ));
     }
     #[cfg(target_os = "linux")]
-    let backend = spyhop_linux::LinuxBackend::new(m.systemd.as_ref(), m.docker.as_ref());
+    let backend =
+        spyhop_linux::LinuxBackend::new(m.systemd.as_ref(), m.docker.as_ref(), m.windows.as_ref());
     #[cfg(not(target_os = "linux"))]
     let backend = crate::basic::MetricsOnly;
     let allow = m
@@ -49,7 +50,47 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
         peers: peers::from_config(fleet, selected.name),
         peer_client: PeerClient::new()?,
     });
+    #[cfg(target_os = "linux")]
+    if app.backend.has_window_rules() {
+        tokio::spawn(window_rules(app.clone()));
+    }
     serve(fleet, selected, app).await
+}
+
+/// How often window rules are applied on Linux. A pass is a handful of X requests (or one KWin
+/// script), so it polls instead of following window events; spec §8's 30 s reconcile is the
+/// upper bound, this keeps a new agent window on the wrong desktop for at most a few seconds.
+#[cfg(target_os = "linux")]
+const WINDOW_PASS: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Applies `[windows]` rules forever (plan task 10). Changes and errors go to the log; the
+/// latest outcome is `window_rules` in `/api/v1/health`.
+#[cfg(target_os = "linux")]
+async fn window_rules(app: Arc<App<spyhop_linux::LinuxBackend>>) {
+    let mut tick = tokio::time::interval(WINDOW_PASS);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut last_error = String::new();
+    loop {
+        tick.tick().await;
+        match app.backend.window_pass().await {
+            None => return,
+            Some(Ok(report)) => {
+                for change in &report.changes {
+                    tracing::info!(backend = report.backend, "window rule: {change}");
+                }
+                for e in &report.errors {
+                    tracing::warn!(backend = report.backend, "window rule: {e}");
+                }
+                last_error.clear();
+            }
+            // The same error (no session yet, ...) is logged once until it changes.
+            Some(Err(e)) if e != last_error => {
+                tracing::warn!("window rules: {e}");
+                last_error = e;
+            }
+            Some(Err(_)) => {}
+        }
+    }
 }
 
 async fn serve<B: Backend>(

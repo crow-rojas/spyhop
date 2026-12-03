@@ -6,10 +6,13 @@
 //! Compiles to an empty crate on other targets, so a workspace build on any OS succeeds.
 #![cfg(target_os = "linux")]
 
+pub mod desktop;
 pub mod docker;
 pub mod journal;
+pub mod kwin;
 pub mod passwd;
 pub mod systemd;
+pub mod x11;
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -19,7 +22,9 @@ use spyhop_core::api::{
     BackendStatus, Container, LogLine, UnitAction, UnitActionResult, UnitState,
 };
 use spyhop_core::backend::{Backend, ControlError, LogsError, UnitsReport};
-use spyhop_core::config::{Docker as DockerConfig, Systemd as SystemdConfig};
+use spyhop_core::config::{
+    Docker as DockerConfig, Systemd as SystemdConfig, Windows as WindowsConfig,
+};
 use tokio::sync::Mutex;
 
 use crate::passwd::Account;
@@ -42,10 +47,22 @@ pub struct LinuxBackend {
     user_bus: Mutex<Option<Systemd>>,
     cache: Mutex<Option<(Instant, UnitsReport)>>,
     docker: Option<docker::Docker>,
+    /// `[windows]` rules and the last pass's outcome (plan task 10).
+    windows: Option<WindowRules>,
+}
+
+struct WindowRules {
+    config: WindowsConfig,
+    rules: spyhop_core::windows::Rules,
+    last: std::sync::Mutex<BackendStatus>,
 }
 
 impl LinuxBackend {
-    pub fn new(config: Option<&SystemdConfig>, docker: Option<&DockerConfig>) -> LinuxBackend {
+    pub fn new(
+        config: Option<&SystemdConfig>,
+        docker: Option<&DockerConfig>,
+        windows: Option<&WindowsConfig>,
+    ) -> LinuxBackend {
         let (watch, control, user) = match config {
             Some(c) => (c.watch.clone(), c.control.clone(), c.user.clone()),
             None => Default::default(),
@@ -64,7 +81,59 @@ impl LinuxBackend {
             user_bus: Mutex::new(None),
             cache: Mutex::new(None),
             docker: docker.map(|d| docker::Docker::new(&d.socket)),
+            windows: windows.filter(|w| !w.rules.is_empty()).and_then(|w| {
+                // Validation already compiled every title regex.
+                let rules = spyhop_core::windows::Rules::new(&w.rules).ok()?;
+                Some(WindowRules {
+                    config: w.clone(),
+                    rules,
+                    last: std::sync::Mutex::new(BackendStatus::degraded("no pass yet")),
+                })
+            }),
         }
+    }
+
+    /// Whether `[windows]` has rules to apply.
+    pub fn has_window_rules(&self) -> bool {
+        self.windows.is_some()
+    }
+
+    /// One pass of the window rules (plan task 10); `None` without rules. The desktop session
+    /// is read from the user manager's environment when `[systemd].user` is set.
+    pub async fn window_pass(&self) -> Option<Result<desktop::PassReport, String>> {
+        let w = self.windows.as_ref()?;
+        let mut session_lines = Vec::new();
+        let mut user = None;
+        if self.user.is_some() {
+            let mut slot = self.user_bus.lock().await;
+            if slot.is_none() {
+                *slot = self.connect(Manager::User).await.ok();
+            }
+            if let Some(conn) = slot.as_ref() {
+                match conn.environment().await {
+                    Ok(lines) => session_lines = lines,
+                    Err(_) => *slot = None,
+                }
+                if let (Some(c), Ok(account)) = (slot.as_ref(), self.account()) {
+                    user = Some((account, c.connection()));
+                }
+            }
+        }
+        let session = desktop::Session::from_env_lines(&session_lines).or_process_env();
+        let result = desktop::pass(
+            &w.config,
+            &w.rules,
+            &session,
+            user.as_ref().map(|(a, c)| (*a, c)),
+        )
+        .await;
+        let status = match &result {
+            Ok(r) if r.errors.is_empty() => BackendStatus::ok(),
+            Ok(r) => BackendStatus::degraded(r.errors.join("; ")),
+            Err(e) => BackendStatus::degraded(e.clone()),
+        };
+        *w.last.lock().expect("not poisoned") = status;
+        Some(result)
     }
 
     fn account(&self) -> Result<Account, String> {
@@ -196,6 +265,11 @@ impl Backend for LinuxBackend {
             Some(Err(e)) => BackendStatus::off(e),
         };
         health.insert("docker".into(), docker);
+        let windows = match &self.windows {
+            None => BackendStatus::off("no [windows] rules"),
+            Some(w) => w.last.lock().expect("not poisoned").clone(),
+        };
+        health.insert("window_rules".into(), windows);
         health
     }
 
