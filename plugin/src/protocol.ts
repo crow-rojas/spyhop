@@ -9,7 +9,8 @@ declare global {
   /** One systemd unit, as the agent reports it. */
   type SpyhopUnit = {
     name: string
-    manager: 'system' | 'user'
+    /** `task`: a Windows scheduled task (no journal, run/end instead of restart). */
+    manager: 'system' | 'user' | 'task'
     description: string
     load_state: string
     active_state: string

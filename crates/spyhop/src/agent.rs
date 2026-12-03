@@ -3,8 +3,8 @@
 
 //! `spyhop agent`: serve this machine on the local and tailnet listeners.
 //!
-//! Linux serves systemd, the journal and Docker; other OSes serve metrics and the fleet only
-//! until their backends land (Windows: plan task 7).
+//! Linux serves systemd, the journal, Docker and window rules; Windows serves scheduled tasks,
+//! window rules and game detection (plan task 7); macOS serves metrics and the fleet.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -31,7 +31,9 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
     let backend =
         spyhop_linux::LinuxBackend::new(m.systemd.as_ref(), m.docker.as_ref(), m.windows.as_ref())
             .with_game_mode(m.game_mode.as_ref());
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    let backend = windows_backend(m);
+    #[cfg(not(any(target_os = "linux", windows)))]
     let backend = crate::basic::MetricsOnly;
     let allow = m
         .systemd
@@ -66,6 +68,10 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if app.backend.has_window_rules() {
         tokio::spawn(window_rules(app.clone()));
+    }
+    #[cfg(windows)]
+    if app.backend.has_window_rules() {
+        tokio::spawn(windows_window_rules(app.clone()));
     }
     serve(fleet, selected, app).await
 }
@@ -102,6 +108,125 @@ async fn window_rules(app: Arc<App<spyhop_linux::LinuxBackend>>) {
                 last_error = e;
             }
             Some(Err(_)) => {}
+        }
+    }
+}
+
+/// The Windows backend. Virtual desktop moves use winvd only after `spyhop desktops-probe`
+/// succeeded in a child process: on a Windows build winvd does not know, its calls may crash
+/// instead of failing (spec §15 risk 1), and a crash must not take the agent down.
+#[cfg(windows)]
+fn windows_backend(m: &spyhop_core::config::Machine) -> spyhop_windows::WindowsBackend {
+    use spyhop_windows::vdesk::{ReadOnly, VirtualDesktops, Winvd};
+
+    spyhop_windows::init_process();
+    let wants_desktops = m
+        .windows
+        .as_ref()
+        .is_some_and(|w| w.rules.iter().any(|r| r.desktop.is_some()));
+    let (desktops, reason): (Arc<dyn VirtualDesktops>, Option<String>) = if !wants_desktops {
+        (
+            Arc::new(ReadOnly {
+                reason: "no rule names a desktop".into(),
+            }),
+            None,
+        )
+    } else {
+        match probe_desktops() {
+            Ok(probe) => {
+                tracing::info!(
+                    build = probe.build,
+                    desktops = probe.desktops,
+                    "virtual desktops: winvd works"
+                );
+                (Arc::new(Winvd), None)
+            }
+            Err(e) => {
+                tracing::warn!("virtual desktops degraded, monitor placement only: {e}");
+                (Arc::new(ReadOnly { reason: e.clone() }), Some(e))
+            }
+        }
+    };
+    spyhop_windows::WindowsBackend::new(
+        m.tasks.as_ref(),
+        m.game_mode.as_ref(),
+        m.windows.as_ref(),
+        desktops,
+        reason,
+    )
+}
+
+/// Runs `spyhop desktops-probe` and reads its answer; a crash, a hang (15 s) or an error means
+/// winvd does not support this build.
+#[cfg(windows)]
+fn probe_desktops() -> Result<spyhop_windows::vdesk::ProbeResult, String> {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let build = spyhop_windows::vdesk::windows_build();
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find our own binary: {e}"))?;
+    let mut child = Command::new(exe)
+        .arg("desktops-probe")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot start the desktop probe: {e}"))?;
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if start.elapsed() > Duration::from_secs(15) => {
+                let _ = child.kill();
+                return Err(format!("winvd probe hung on build {build}"));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => return Err(format!("desktop probe: {e}")),
+        }
+    };
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("desktop probe: {e}"))?;
+    if !status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let err = err.trim();
+        return Err(if err.is_empty() {
+            format!("winvd probe died ({status}) on build {build}")
+        } else {
+            err.to_owned()
+        });
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("desktop probe answer: {e}"))
+}
+
+/// Applies `[windows]` rules on Windows: right after a window appears or renames (WinEvent hook,
+/// debounced 300 ms) and every 30 s (spec §8).
+#[cfg(windows)]
+async fn windows_window_rules(app: Arc<App<spyhop_windows::WindowsBackend>>) {
+    use std::time::Duration;
+    let wake = app.backend.window_events();
+    let mut last_error = String::new();
+    loop {
+        match app.backend.window_pass().await {
+            None => return,
+            Some(Ok(report)) => {
+                for change in &report.changes {
+                    tracing::info!(backend = report.backend, "window rule: {change}");
+                }
+                for e in &report.errors {
+                    tracing::warn!(backend = report.backend, "window rule: {e}");
+                }
+                last_error.clear();
+            }
+            Some(Err(e)) if e != last_error => {
+                tracing::warn!("window rules: {e}");
+                last_error = e;
+            }
+            Some(Err(_)) => {}
+        }
+        tokio::select! {
+            () = wake.notified() => tokio::time::sleep(Duration::from_millis(300)).await,
+            () = tokio::time::sleep(Duration::from_secs(30)) => {}
         }
     }
 }

@@ -31,6 +31,9 @@ serde_json = "1.0.154"
 [target.'cfg(target_os = "linux")'.dependencies]
 spyhop-linux = { path = "../spyhop-linux" }
 
+[target.'cfg(windows)'.dependencies]
+spyhop-windows = { path = "../spyhop-windows" }
+
 [dev-dependencies]
 base64 = "0.23.1"
 http-body-util = "0.1.5"

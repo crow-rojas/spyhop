@@ -27,14 +27,6 @@ Its text counts the problems (`Fleet 2`), and its tooltip lists them. Pressing i
 notification for everything that turned red in that poll. The same problem does not notify again
 for an hour, even if it clears and comes back. Yellow never notifies.
 
-## Game mode
-
-**Spyhop: toggle game mode** turns game mode on or off by hand on the machine that decides
-(`[game_mode].detect_on`, crowpc in the example), through its serve URL; the choice holds until
-**Spyhop: game mode automatic** hands it back to detection. Both say what happened, or why
-nothing did (the deciding machine is unreachable). While game mode is on the **Fleet** item is
-yellow and names who paused what; it never notifies, since the pause is on purpose.
-
 ## Install on the Mac (from the repository folder)
 
 Prerequisites: Orca 1.4.276 or newer, and a Spyhop agent published on the tailnet
