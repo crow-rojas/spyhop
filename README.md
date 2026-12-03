@@ -38,9 +38,7 @@ and publish it on your tailnet, follow [Linux and WSL2](docs/install-linux.md),
 ([plugin/README.md](plugin/README.md)). To build from source: `cargo build --release -p spyhop`
 ([CONTRIBUTING.md](CONTRIBUTING.md)); [docs/release.md](docs/release.md) is the release checklist.
 
-<!-- TODO(Altair): add assets/screenshots/panel.png after the panel redesign, then uncomment:
-![The Spyhop panel in Orca](assets/screenshots/panel.png)
--->
+<p align="center"><img src="assets/screenshots/panel.gif" width="340" alt="The Spyhop panel in Orca: the fleet, one machine's timers and services, and a failed unit with its log"></p>
 
 ### Why the plugin shows "Full access"
 
