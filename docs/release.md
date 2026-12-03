@@ -48,6 +48,19 @@ git push origin v0.1.0
 `release.yml` runs `plan`, then builds every target, then `host` creates the GitHub Release with
 the artifacts and `announce` finishes. A pull request runs only `plan`.
 
+Then put the code signing policy on the release page, as SignPath Foundation requires of every
+download page ([docs/code-signing-policy.md](code-signing-policy.md)):
+
+```sh
+gh release view v0.1.0 --json body -q .body > notes.md
+printf '\n## Code signing policy\n\nFree code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [code signing policy](https://github.com/crow-rojas/spyhop/blob/main/docs/code-signing-policy.md).\n' >> notes.md
+gh release edit v0.1.0 --notes-file notes.md
+```
+
+Once SignPath signs releases, the Windows archive is signed between `build` and `host`
+(the release workflow's signing step, added after approval); an approver approves each signing
+request in SignPath before the release is created.
+
 ## List the plugin
 
 After the release exists:

@@ -28,4 +28,12 @@ Spyhop borrows proven approaches from [Beszel](https://github.com/henrygd/beszel
 [VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor) and others; the spec
 credits each one where it is used.
 
+## Code signing policy
+
+Windows releases are to be signed through SignPath Foundation's free program for open-source
+projects (not signed yet): free code signing provided by
+[SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+The [code signing policy](docs/code-signing-policy.md) says what is signed, who approves each
+release, and what Spyhop sends over the network (only to the machines you list).
+
 License: [MIT](LICENSE).
