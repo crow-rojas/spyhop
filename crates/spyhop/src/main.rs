@@ -48,6 +48,8 @@ enum Command {
     DesktopsProbe,
     /// Run the agent: serve this machine on 127.0.0.1:<port> and the tailnet socket.
     Agent(ConfigArgs),
+    /// Print the windows the rules see and the rule each matches, without moving anything.
+    Windows(ConfigArgs),
     /// Serve the read-only MCP tools on stdin/stdout, reading the local agent.
     Mcp(McpArgs),
 }
@@ -67,6 +69,7 @@ fn main() -> ExitCode {
         Command::Check(args) => check(&args),
         Command::DesktopsProbe => desktops_probe(),
         Command::Agent(args) => agent(&args),
+        Command::Windows(args) => windows(&args),
         Command::Mcp(args) => mcp(&args),
     }
 }
@@ -199,6 +202,29 @@ fn agent(args: &ConfigArgs) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn windows(args: &ConfigArgs) -> ExitCode {
+    let Some((path, fleet, hostname)) = load(args) else {
+        return ExitCode::FAILURE;
+    };
+    let Some(selected) = select(&path, &fleet, args, &hostname) else {
+        return ExitCode::FAILURE;
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    match runtime.block_on(agent::list_windows(selected)) {
+        Ok(json) => {
+            println!("{json}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
             ExitCode::FAILURE
         }
     }

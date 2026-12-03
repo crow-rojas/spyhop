@@ -26,8 +26,13 @@ match this computer's name; on crowpc that is `[machines.crowpc]`.
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" desktops-probe   # winvd on this build?
+& "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" windows          # dry run: windows, monitor, rule
 & "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" agent
 ```
+
+`spyhop windows` moves nothing: it lists the windows the rules see, the monitor each is on (as
+the agent numbers them) and the rule each matches. Check it before the first `spyhop agent`, which
+applies the rules at once.
 
 `desktops-probe` prints the build and desktop count when winvd works on this Windows build, or an
 error (or nothing, if winvd crashes it). The agent runs that probe in a child process at start,

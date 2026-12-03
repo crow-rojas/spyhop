@@ -17,6 +17,33 @@ use crate::metrics::Collector;
 use crate::peers::{self, PeerClient};
 use crate::server::{self, App, LocalGuard, TailnetGuard};
 
+#[cfg(target_os = "linux")]
+fn make_backend(m: &spyhop_core::config::Machine) -> spyhop_linux::LinuxBackend {
+    spyhop_linux::LinuxBackend::new(m.systemd.as_ref(), m.docker.as_ref(), m.windows.as_ref())
+        .with_game_mode(m.game_mode.as_ref())
+}
+
+#[cfg(windows)]
+fn make_backend(m: &spyhop_core::config::Machine) -> spyhop_windows::WindowsBackend {
+    windows_backend(m)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn make_backend(_m: &spyhop_core::config::Machine) -> crate::basic::MetricsOnly {
+    crate::basic::MetricsOnly
+}
+
+/// `spyhop windows`: the windows the rules see and the rule each matches, once, moving nothing.
+/// A dry run to check the rules before the agent applies them.
+pub async fn list_windows(selected: Selected<'_>) -> Result<String, String> {
+    let backend = make_backend(selected.machine);
+    match backend.windows().await {
+        None => Err(format!("[machines.{}] has no window rules", selected.name)),
+        Some(Ok(report)) => Ok(serde_json::to_string_pretty(&report).expect("report serializes")),
+        Some(Err(e)) => Err(e),
+    }
+}
+
 pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
     let m = selected.machine;
     if m.os != Os::current() {
@@ -27,14 +54,7 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
             Os::current()
         ));
     }
-    #[cfg(target_os = "linux")]
-    let backend =
-        spyhop_linux::LinuxBackend::new(m.systemd.as_ref(), m.docker.as_ref(), m.windows.as_ref())
-            .with_game_mode(m.game_mode.as_ref());
-    #[cfg(windows)]
-    let backend = windows_backend(m);
-    #[cfg(not(any(target_os = "linux", windows)))]
-    let backend = crate::basic::MetricsOnly;
+    let backend = make_backend(m);
     let allow = m
         .systemd
         .as_ref()
