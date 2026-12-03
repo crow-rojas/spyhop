@@ -34,8 +34,10 @@ One tag, `vX.Y.Z`, releases both halves:
    dist plan --tag v0.1.0
    ```
 
-   After changing `dist-workspace.toml`, run `dist generate` and commit `release.yml` with it:
-   the release job fails when the two disagree.
+   After changing `dist-workspace.toml`, regenerate `release.yml` and commit both. Because
+   `release.yml` carries a hand edit (a read-only token, `contents: write` only on `host` and
+   `announce`), `allow-dirty = ["ci"]` stops `dist generate` from touching it: comment that line
+   out, run `dist generate`, put the permissions edit back, and restore the line.
 5. Optional, to see an archive: `dist build --tag v0.1.0 --artifacts=all --target
    x86_64-unknown-linux-gnu` writes `target/distrib/`. Checked 2026-12-02 on crowpc-dev: the
    archive has the five files and `spyhop --version` prints `spyhop 0.1.0`.
