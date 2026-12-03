@@ -1,7 +1,9 @@
 # Treile icon and logo
 
-A treile is a whale lifting its head straight out of the water to look around: one white head
-above one waterline, on a black rounded square, in the same family as Orca's icon.
+A treile, or queltehue (southern lapwing), standing on the ground and keeping watch: its thin
+crest swept back and its black breast, one white bird on a black rounded square, in the same
+family as Orca's icon. The eye and the breast are cut out with a mask, so the mark stays one
+color.
 
 | File | Use |
 | --- | --- |
@@ -23,6 +25,7 @@ cp icon-512.png ../plugin/assets/icon.png
 resvg -w 180 -h 180 icon.svg ../web/apple-touch-icon.png
 ```
 
-`icon.ico` packs PNG renders at 16, 32, 48 and 256 px. The logos come from a source SVG with a
+`icon.ico` packs PNG renders at 16, 32, 48 and 256 px (an ICO header plus the four PNGs, written
+with a few lines of Python's `struct`). The logos come from a source SVG with a
 `<text>` element, converted with
 `usvg --use-font-file LiberationSans-Bold.ttf --skip-system-fonts`.

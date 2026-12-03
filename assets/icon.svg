@@ -1,8 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- Treile: a whale's head rising straight out of the water to look around. -->
+  <!-- Treile: a queltehue (southern lapwing), crest up and black breast, keeping watch. -->
   <rect x="100" y="100" width="824" height="824" rx="190" fill="#000"/>
+  <defs>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <circle cx="598" cy="312" r="12" fill="#000"/>
+      <path d="M598 404C614 432 620 462 616 492C584 486 556 470 536 448C556 440 578 424 598 404Z" fill="#000"/>
+    </mask>
+  </defs>
   <g fill="#fff">
-  <path fill-rule="evenodd" d="M394 668C386 520 414 368 482 270C508 234 550 216 580 234C606 250 612 290 608 334C600 420 608 550 626 668ZM544 340a22 22 0 1 0 .1 0Z"/>
-  <path d="M232 726Q512 680 792 726Q512 772 232 726Z"/>
+    <g mask="url(#cut)">
+      <path d="M540 318C520 280 472 252 410 244C450 226 506 232 548 254C570 266 586 278 594 290Z"/>
+      <path d="M626 308L686 326L624 340Z"/>
+      <path d="M575 272C608 272 630 292 630 318C630 340 618 356 600 366C590 380 588 396 596 414C620 460 616 540 572 590C540 626 480 650 420 668C380 680 320 698 270 718C300 690 334 650 360 600C390 540 420 470 470 420C495 395 518 378 526 356C520 300 540 272 575 272Z"/>
+      <rect x="452" y="630" width="16" height="118" rx="8"/>
+      <rect x="502" y="612" width="16" height="136" rx="8"/>
+    </g>
+    <path d="M232 760Q512 730 792 760Q512 790 232 760Z"/>
   </g>
 </svg>
