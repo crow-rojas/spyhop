@@ -397,10 +397,18 @@ unchanged to a Unix socket backend is **UNVERIFIED** (the task 2 manual check se
   moved between desktops but not restored. The agent never activates a window, never switches the
   current desktop, and records the foreground window before and after each move in debug logs so a
   focus steal is visible.
-- Degraded mode: if the undocumented interface fails (unknown build), the agent keeps reporting
-  each window's desktop through the documented `IVirtualDesktopManager::GetWindowDesktopId`
-  ([Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-ivirtualdesktopmanager)),
-  still applies monitor/rect, and shows `window_rules: degraded` in health, panel and status bar.
+- Probe first (plan task 7): the agent runs `spyhop desktops-probe` in a child process before
+  it calls winvd itself, because a wrong vtable on an unknown build may crash rather than fail.
+  `rect = "maximized"` on Windows fills the monitor's work area instead of entering the maximized
+  state, since `SW_MAXIMIZE` activates the window. Scheduled tasks are listed among the units as
+  `manager: "task"` (state, last result, last and next run), with
+  `POST /api/v1/tasks/{task}/{run,end}` for `control` tasks.
+- Degraded mode: if the undocumented interface fails (unknown build), the agent makes no desktop
+  moves, still applies monitor/rect, and shows `virtual_desktops: degraded` (with the build) and
+  `window_rules: degraded` in health. Window desktops are reported as unknown then: the documented
+  `IVirtualDesktopManager::GetWindowDesktopId`
+  ([Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-ivirtualdesktopmanager))
+  gives a GUID that no documented call maps to a desktop number (found in plan task 7).
   The documented `MoveWindowToDesktop` cannot be the fallback for other processes' windows
   (research note §14).
 - Linux X11: set `_NET_WM_DESKTOP` by sending a client message to the root window (EWMH), move
