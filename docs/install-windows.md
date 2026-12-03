@@ -1,0 +1,85 @@
+# Installing the agent on Windows
+
+Status: plan task 7, code only. **Nothing here has been run on crowpc yet**: the first install is
+the CTO's, at the PC, because the agent moves windows and runs scheduled tasks there.
+
+The Windows agent serves the scheduled tasks in `[machines.<name>.tasks]`, window rules from
+`[machines.<name>.windows]`, game detection (when this machine is `game_mode.detect_on`), and
+metrics. It must run **in the owner's interactive session**: a Windows service lives in session
+0, which sees no desktop and no windows (spec §7).
+
+## 1. Binary and config
+
+```powershell
+# from a release (plan task 12), or: cargo build --release -p spyhop
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\Spyhop" | Out-Null
+Copy-Item .\spyhop.exe "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe"
+New-Item -ItemType Directory -Force "$env:ProgramData\Spyhop" | Out-Null
+Copy-Item .\fleet.toml "$env:ProgramData\Spyhop\fleet.toml"
+& "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" check
+```
+
+`check` picks the machine whose `os = "windows"` and `hostname` (default: the section name)
+match this computer's name; on crowpc that is `[machines.crowpc]`.
+
+## 2. Try it in the foreground first
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" desktops-probe   # winvd on this build?
+& "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe" agent
+```
+
+`desktops-probe` prints the build and desktop count when winvd works on this Windows build, or an
+error (or nothing, if winvd crashes it). The agent runs that probe in a child process at start,
+and without it does no desktop moves: `/api/v1/health` then shows
+`virtual_desktops: degraded` with the build number, and monitor placement still works (spec §15
+risk 1). Record what it says on crowpc (build 26300).
+
+Then, from the same PC:
+
+```powershell
+curl.exe -s -H "Host: 127.0.0.1:7307" http://127.0.0.1:7307/api/v1/health
+curl.exe -s -H "Host: 127.0.0.1:7307" http://127.0.0.1:7307/api/v1/windows
+```
+
+`/api/v1/windows` lists the windows the rules see, with the rule each matches; check that
+"Agents" and "Extraction" Chrome windows match before letting the agent move them.
+
+## 3. Start at log on
+
+A scheduled task for the owner, at their log on, with no console window. `conhost --headless`
+runs the console program without a window (Windows 11; **UNVERIFIED** on 26300).
+
+```powershell
+$exe = "$env:LOCALAPPDATA\Programs\Spyhop\spyhop.exe"
+$action = New-ScheduledTaskAction -Execute "conhost.exe" -Argument "--headless `"$exe`" agent"
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName "Spyhop agent" -Action $action -Trigger $trigger -Settings $settings `
+  -RunLevel Limited -Description "Spyhop agent (github.com/crow-rojas/spyhop)"
+Start-ScheduledTask -TaskName "Spyhop agent"
+```
+
+`-RunLevel Limited` is enough for windows and for running or ending the owner's own tasks; a task
+another account owns answers `403` (access denied).
+
+## 4. Publish on the tailnet
+
+On Windows the tailnet listener is `127.0.0.1:<port+1>` (Tailscale serves no Unix sockets
+there), so with the default port:
+
+```powershell
+tailscale serve --bg 7308
+tailscale serve status
+```
+
+Any local process could reach `127.0.0.1:7308` and write its own `Tailscale-User-Login` header;
+that is the accepted v1 risk of spec §10 and Q5.
+
+## Remove
+
+```powershell
+Unregister-ScheduledTask -TaskName "Spyhop agent" -Confirm:$false
+tailscale serve reset   # removes every serve config of this node: check `tailscale serve status` first
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\Spyhop"
+```

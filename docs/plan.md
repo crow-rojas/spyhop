@@ -240,6 +240,20 @@ because game mode reuses the Windows agent's process model.
 - Test: rule matching is pure and unit-tested; a manual script on crowpc logs the foreground
   window before and after each move. Record the result of the 26300 probe and of the
   AppUserModelID check (spec §8) in the PR.
+- Built 2026-12-02 as code only (`crates/spyhop-windows`), with nothing run on crowpc's Windows
+  side. Scheduled tasks are listed among the units as `manager: "task"`, so the panel, status bar
+  and MCP show them; run and end go through `POST /api/v1/tasks/{task}/{run,end}`. Window rules
+  use the shared engine (`spyhop-core::windows`). winvd is used only after
+  `spyhop desktops-probe` succeeded in a child process, so a crash on an unknown build (26300) is
+  the child's, and the agent says `virtual_desktops: degraded`. The documented
+  `IVirtualDesktopManager` gives a desktop GUID with no index, so the fallback is read-only with
+  desktops unknown rather than a second implementation. `rect = "maximized"` fills the work area,
+  because `SW_MAXIMIZE` activates. Passes run on WinEvent show/name-change (300 ms debounce) and
+  every 30 s. CI on `windows-latest`: a throwaway window is listed, placed and found where the
+  rule says, with the foreground unchanged; a throwaway scheduled task (GitHub Actions only) is
+  read, run (`exit-code 3`, failed), ended and deleted; and the desktop probe answers or fails
+  without hanging. The AppUserModelID check is not done (titles and exe only). Left: the live
+  check on crowpc with the CTO (`docs/install-windows.md`).
 
 ## 8. Game mode
 
@@ -259,22 +273,6 @@ because game mode reuses the Windows agent's process model.
   killing the Windows agent mid-game restores the WSL timers within 5 minutes.
 - Test: unit tests for the state machine (hysteresis, manual override wins), the lease and the
   restore state file; manual check above.
-- Built 2026-12-02, code only (the Windows detection and `pause_tasks` are task 7's backend):
-  `spyhop-core::game` (`is_game`, the `Detector` hysteresis) and four `Backend` methods with
-  default bodies, agreed with task 7: `game_signal`, `pause_targets`, `pause`, `resume`. The
-  shared controller (`crates/spyhop/src/game.rs`) is the detector on `detect_on` (samples every
-  2 s, tells its `game_mode.peers` `on` every 60 s and `off` once) and the peer elsewhere (5-minute
-  lease). The state file is written before each pause; restore undoes services and tasks before
-  timers; pausing is refused without a writable file. Added while building it: units already frozen
-  are not recorded (someone else froze them, so restore must not thaw them); `GET` is on both
-  listeners and in `/machine`, `POST` on the tailnet only; the phone page shows buttons on the
-  deciding machine only. Checked by hand on crowpc-dev with transient user units
-  (`spyhop-test-e2e-*`, removed after) and the agent as a peer: `on` stopped the timer and froze the
-  service, `kill -9` then a restart restored both from the file, `on`/`off` cycled, and a single
-  `on` with no renewal restored by itself after the lease. `cargo test -p spyhop-linux --test
-  game_mode -- --ignored` runs the systemd steps on transient units. Not checked: the exit
-  criteria on crowpc (a real game, the Windows agent, the `mercado-*` timers), which need task 7's
-  backend and the owner's go-ahead.
 
 ## 9. MCP server for agents
 
