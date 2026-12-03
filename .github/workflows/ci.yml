@@ -54,6 +54,27 @@ jobs:
             cargo run --release -q -p spyhop -- check --config examples/fleet.toml --machine "$m"
           done
 
+  x11:
+    # The X11 window backend against a real X server and EWMH window manager (plan task 10).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install Xvfb and openbox
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb openbox
+      - name: Start a virtual display with openbox
+        run: |
+          Xvfb :99 -nolisten tcp -screen 0 1920x1080x24 &
+          for i in $(seq 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
+          DISPLAY=:99 openbox &
+          sleep 1
+      - name: Window rules on X11
+        env:
+          SPYHOP_X11_TEST_DISPLAY: ":99"
+        run: cargo test -p spyhop-linux --test x11 -- --nocapture
+
   plugin:
     runs-on: ubuntu-latest
     steps:
