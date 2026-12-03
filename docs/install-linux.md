@@ -10,6 +10,18 @@ socket that `tailscale serve` publishes on the tailnet with HTTPS and the caller
 
 ## 1. Binary and config
 
+From a release (once one exists, see `docs/release.md`), download the archive for this machine
+from the GitHub Release (`spyhop-x86_64-unknown-linux-gnu.tar.xz`, or `aarch64`), check it
+against its `.sha256`, and install the binary system-wide for the service:
+
+```sh
+tar -xJf spyhop-x86_64-unknown-linux-gnu.tar.xz
+sudo install -m 0755 spyhop-x86_64-unknown-linux-gnu/spyhop /usr/local/bin/spyhop
+```
+
+(`spyhop-installer.sh` from the release puts it in `~/.local/bin` instead, which suits running it
+by hand, not a root service.) Or build it:
+
 ```sh
 cargo build --release -p spyhop
 sudo install -m 0755 target/release/spyhop /usr/local/bin/spyhop

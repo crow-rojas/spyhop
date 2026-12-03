@@ -336,6 +336,14 @@ because game mode reuses the Windows agent's process model.
 - Exit: `orca plugin install crow-rojas/spyhop` on a clean Orca installs it; a release ships
   binaries for every target.
 - Test: the plugin checks already in CI; installing from the tag on the Mac.
+- Prepared 2026-12-02, not released: `dist-workspace.toml` (five targets on native runners,
+  shell and PowerShell installers into `~/.local/bin`, `CREDITS.md` and `spyhop.service` in each
+  archive, actions pinned by commit) and the generated `release.yml`; the workspace version is
+  `0.1.0` like the plugin; `docs/release.md` is the checklist; `packaging/orca/catalog-entry.json`
+  is the catalog entry without releases (they come from `orca plugin release-entry` at the tag).
+  `dist plan --tag v0.1.0` lists every artifact; `dist build` of linux-x64 on crowpc-dev made an
+  archive whose binary runs. Not done, for the owner: the tag, the release, the repository topic,
+  a catalog entry, plugin images.
 
 ## Later (not planned)
 

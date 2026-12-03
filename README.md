@@ -19,6 +19,11 @@ metrics only; every agent answers `/api/v1/fleet` for itself and its peers. The 
 read-only. Read [docs/spec.md](docs/spec.md) for the
 design and [docs/plan.md](docs/plan.md) for the build order.
 
+Install: no release yet. Build with `cargo build --release -p spyhop`, then follow
+[docs/install-linux.md](docs/install-linux.md); the plugin loads from `plugin/` as a development
+folder ([plugin/README.md](plugin/README.md)). [docs/release.md](docs/release.md) is the release
+checklist.
+
 Spyhop borrows proven approaches from [Beszel](https://github.com/henrygd/beszel),
 [VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor) and others; the spec
 credits each one where it is used.
