@@ -19,16 +19,39 @@ One file, `fleet.toml`, describes every machine.
 
 **Status: early.** `spyhop check` validates `fleet.toml` (see [examples/fleet.toml](examples/fleet.toml)). The
 agent on Linux serves systemd units, their journal, Docker containers and metrics, and starts,
-stops and restarts the units in `control` through its tailnet URL; on macOS and Windows it serves
-metrics only; every agent answers `/api/v1/fleet` for itself and its peers. The MCP tools are
+stops and restarts the units in `control` through its tailnet URL; on Windows it serves scheduled
+tasks, metrics and window rules, on macOS metrics only; every agent answers `/api/v1/fleet` for itself and its peers. The MCP tools are
 read-only. Read [docs/spec.md](docs/spec.md) for the
 design and [docs/plan.md](docs/plan.md) for the build order.
 
-Install: no release yet. Build with `cargo build --release -p spyhop`, then follow
-[docs/install-linux.md](docs/install-linux.md), [docs/install-windows.md](docs/install-windows.md)
-or [docs/install-macos.md](docs/install-macos.md); the plugin loads from `plugin/` as a development
-folder ([plugin/README.md](plugin/README.md)). [docs/release.md](docs/release.md) is the release
-checklist.
+## Quickstart
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/crow-rojas/spyhop/releases/latest/download/spyhop-installer.sh | sh
+# Windows: powershell -ExecutionPolicy Bypass -c "irm https://github.com/crow-rojas/spyhop/releases/latest/download/spyhop-installer.ps1 | iex"
+spyhop check --config fleet.toml   # start from examples/fleet.toml
+```
+
+The installers put `spyhop` in `~/.local/bin` and install no service. To run it at boot or log on
+and publish it on your tailnet, follow [Linux and WSL2](docs/install-linux.md),
+[Windows](docs/install-windows.md) or [macOS](docs/install-macos.md). Then load the Orca plugin
+([plugin/README.md](plugin/README.md)). To build from source: `cargo build --release -p spyhop`
+([CONTRIBUTING.md](CONTRIBUTING.md)); [docs/release.md](docs/release.md) is the release checklist.
+
+<!-- TODO(Altair): add assets/screenshots/panel.png after the panel redesign, then uncomment:
+![The Spyhop panel in Orca](assets/screenshots/panel.png)
+-->
+
+### Why the plugin shows "Full access"
+
+Orca labels the plugin **Full access** because it is a `trusted-worker` plugin: besides its panel
+it has a worker, a Node process that runs as you, and Orca asks you to approve it once on
+install. Spyhop needs the worker because Orca panels have no network of their own. The worker
+polls your agent's URL, answers the panel, sets the status bar light and sends desktop
+notifications. It asks only for its own settings and storage, notifications, and one MCP server
+(`http://127.0.0.1:7307/mcp`). It talks only to your own agents: the Agent URL you set, and the
+tailnet URLs of the machines that agent lists. Its source is plain TypeScript in
+[plugin/worker](plugin/worker), with no build step and no minified code.
 
 Spyhop borrows proven approaches from [Beszel](https://github.com/henrygd/beszel),
 [VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor) and others; the spec
