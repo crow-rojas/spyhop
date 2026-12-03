@@ -34,6 +34,10 @@ spyhop-linux = { path = "../spyhop-linux" }
 [target.'cfg(windows)'.dependencies]
 spyhop-windows = { path = "../spyhop-windows" }
 
+# Windows version information (build.rs); does nothing on other targets.
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
 [dev-dependencies]
 base64 = "0.23.1"
 http-body-util = "0.1.5"
