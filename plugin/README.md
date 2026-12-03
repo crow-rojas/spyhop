@@ -84,17 +84,21 @@ The plugin also offers the agents Orca launches an MCP server, `spyhop`, at
 `http://127.0.0.1:7307/mcp`: the Spyhop agent on the agent's own machine, read-only. It has three
 tools:
 
-- `fleet_status`: which machines answer, failed units, CPU/memory, troubled containers;
+- `fleet_status`: which machines answer, failed units, CPU/memory, troubled containers, and game
+  mode (on or off, automatic or by hand, which machine decides, what is paused where; read from
+  the paused peers when the deciding machine does not answer);
 - `unit_status`: units filtered by machine, a glob such as `mercado-*.timer`, or `failed_only`, with
-  last and next timer runs in UTC;
+  last and next timer runs in UTC, and `paused_by_game_mode` (`timer stopped`, `frozen`) on units
+  game mode paused on purpose;
 - `unit_logs`: the newest journal lines of one watched unit (at most 500).
 
-Game mode and window rules come later and show as `null` (unknown) until then.
+Window rules come later and show as `null` (unknown) until then. `game_mode` is `null` when no
+reachable machine takes part in game mode.
 
 Exit check, once the agent runs on crowpc-dev and the plugin is enabled (with `--approve`, since
 adding an MCP server is new access): in Orca, start a Claude Code agent in a crowpc-dev workspace
 and ask "is game mode on and which mercado timers failed today?". It should call `fleet_status`
-and `unit_status`, say game mode is not reported yet, and list failed `mercado-*` timers (or
+and `unit_status`, say whether game mode is on, and list failed `mercado-*` timers (or
 none).
 
 Whether Orca offers a plugin's MCP server to agents that run on a remote Orca server (crowpc-dev

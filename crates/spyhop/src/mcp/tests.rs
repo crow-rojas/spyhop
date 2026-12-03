@@ -101,11 +101,13 @@ fn fleet() -> Fleet {
 #[derive(Default)]
 struct Fake {
     asked: Mutex<Vec<String>>,
+    /// Replaces [`fleet()`] when set.
+    fleet: Mutex<Option<Fleet>>,
 }
 
 impl Source for Fake {
     fn fleet(&self) -> BoxFuture<'_, Result<Fleet, String>> {
-        Box::pin(async { Ok(fleet()) })
+        Box::pin(async { Ok(self.fleet.lock().unwrap().clone().unwrap_or_else(fleet)) })
     }
     fn local_logs<'a>(&'a self, unit: &'a str, lines: u32) -> BoxFuture<'a, Result<Logs, String>> {
         Box::pin(async move {
@@ -204,7 +206,7 @@ async fn fleet_status_summarizes_every_machine() {
     );
     assert_eq!(v["machines"][1]["reachable"], false);
     assert_eq!(v["machines"][1]["error"], "no answer within 2000 ms");
-    assert_eq!(v["game_mode"], Value::Null, "unknown until plan task 8");
+    assert_eq!(v["game_mode"], Value::Null, "no machine here takes part");
 }
 
 #[tokio::test]
@@ -285,4 +287,143 @@ fn rfc3339_dates() {
     assert_eq!(rfc3339(T), "2026-12-02T20:00:00Z");
     assert_eq!(rfc3339(951_782_400_000_000), "2000-02-29T00:00:00Z");
     assert_eq!(rfc3339(4_107_542_399_000_000), "2100-02-28T23:59:59Z");
+}
+
+fn paused(kind: PauseKind, unit: &str) -> spyhop_core::api::PauseAction {
+    spyhop_core::api::PauseAction {
+        kind,
+        unit: unit.into(),
+    }
+}
+
+fn peer_on() -> GameModeStatus {
+    GameModeStatus {
+        role: GameModeRole::Peer,
+        state: GameModeSetting::On,
+        source: GameModeSource::Peer,
+        detector: Some("crowpc".into()),
+        since_ms: Some(T / 1000),
+        lease_until_ms: Some(T / 1000 + 300_000),
+        paused: vec![
+            paused(PauseKind::Freeze, "mercado-merge.service"),
+            paused(PauseKind::StopTimer, "mercado-chileautos.timer"),
+        ],
+        errors: vec![],
+    }
+}
+
+/// crowpc-dev paused by game mode while crowpc, which decides, does not answer.
+fn paused_fleet() -> Fleet {
+    let mut f = fleet();
+    f.machines[0].machine.as_mut().unwrap().game_mode = Some(peer_on());
+    f
+}
+
+#[tokio::test]
+async fn fleet_status_reports_game_mode_from_the_peers_when_the_detector_is_down() {
+    let fake = Fake::default();
+    *fake.fleet.lock().unwrap() = Some(paused_fleet());
+    let c = client(Arc::new(fake)).await;
+    let (err, v) = call(&c, "fleet_status", json!({})).await;
+    assert!(!err, "{v}");
+    assert_eq!(
+        v["game_mode"],
+        json!({
+            "state": "on",
+            "source": "lease",
+            "decided_on": "crowpc",
+            "since": "2026-12-02T20:00:00Z",
+            "paused": [
+                "crowpc-dev: mercado-merge.service (frozen)",
+                "crowpc-dev: mercado-chileautos.timer (timer stopped)"
+            ],
+            "problems": ["crowpc decides game mode and does not answer; state read from its peers"]
+        })
+    );
+}
+
+#[tokio::test]
+async fn unit_status_marks_units_paused_by_game_mode() {
+    let fake = Fake::default();
+    *fake.fleet.lock().unwrap() = Some(paused_fleet());
+    let c = client(Arc::new(fake)).await;
+    let (_, v) = call(&c, "unit_status", json!({"pattern": "mercado-*"})).await;
+    let by_name: std::collections::BTreeMap<_, _> = v["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| {
+            (
+                u["unit"].as_str().unwrap().to_owned(),
+                u["paused_by_game_mode"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(by_name["mercado-chileautos.timer"], "timer stopped");
+    assert_eq!(by_name["mercado-merge.service"], "frozen");
+    assert_eq!(
+        by_name["mercado-merge.timer"],
+        Value::Null,
+        "not paused: absent"
+    );
+}
+
+#[test]
+fn the_detector_decides_when_it_answers() {
+    let mut f = paused_fleet();
+    f.machines[1] = FleetEntry {
+        name: "crowpc".into(),
+        url: "https://crowpc.tailnet.ts.net".into(),
+        reachable: true,
+        machine: Some(spyhop_core::api::MachineState {
+            name: "crowpc".into(),
+            os: Os::Windows,
+            version: "0.1.0".into(),
+            units: vec![],
+            metrics: None,
+            containers: None,
+            game_mode: Some(GameModeStatus {
+                role: GameModeRole::Detector,
+                state: GameModeSetting::On,
+                source: GameModeSource::Manual,
+                detector: Some("crowpc".into()),
+                since_ms: Some(T / 1000 + 60_000),
+                lease_until_ms: None,
+                paused: vec![paused(PauseKind::EndTask, "Chrome Extraction")],
+                errors: vec!["peer mercado-box: HTTP 403".into()],
+            }),
+            errors: vec![],
+        }),
+        error: None,
+        latency_ms: Some(20),
+    };
+    let g = summarize(&f).game_mode.unwrap();
+    assert_eq!((g.state.as_str(), g.source.as_str()), ("on", "manual"));
+    assert_eq!(g.since.as_deref(), Some("2026-12-02T20:01:00Z"));
+    assert_eq!(
+        g.paused,
+        [
+            "crowpc-dev: mercado-merge.service (frozen)",
+            "crowpc-dev: mercado-chileautos.timer (timer stopped)",
+            "crowpc: Chrome Extraction (task ended)"
+        ]
+    );
+    assert_eq!(g.problems, ["crowpc: peer mercado-box: HTTP 403"]);
+
+    // Detector off and nothing paused anywhere.
+    let gm = f.machines[1]
+        .machine
+        .as_mut()
+        .unwrap()
+        .game_mode
+        .as_mut()
+        .unwrap();
+    gm.state = GameModeSetting::Off;
+    gm.source = GameModeSource::Auto;
+    gm.paused.clear();
+    gm.errors.clear();
+    f.machines[0].machine.as_mut().unwrap().game_mode = None;
+    let g = summarize(&f).game_mode.unwrap();
+    assert_eq!((g.state.as_str(), g.source.as_str()), ("off", "automatic"));
+    assert!(g.paused.is_empty() && g.problems.is_empty());
 }

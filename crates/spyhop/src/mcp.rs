@@ -24,7 +24,10 @@ use rmcp::{Json, ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use spyhop_core::allowlist::fnmatch;
-use spyhop_core::api::{Fleet, FleetEntry, Logs, UnitState};
+use spyhop_core::api::{
+    Fleet, FleetEntry, GameModeRole, GameModeSetting, GameModeSource, GameModeStatus, Logs,
+    PauseKind, UnitState,
+};
 
 /// Log lines per `unit_logs` call: default and cap. Smaller than the HTTP API's, since the
 /// caller is a model's context window.
@@ -81,10 +84,32 @@ pub struct UnitLogsArgs {
 pub struct FleetStatus {
     /// This machine first, then its peers.
     pub machines: Vec<MachineSummary>,
-    /// Not reported yet (Spyhop plan task 8). null means unknown, not off.
-    pub game_mode: Option<String>,
+    /// Game mode: heavy agent work paused while the person plays (spec §9). null when no
+    /// reachable machine of this fleet takes part in game mode.
+    pub game_mode: Option<GameModeSummary>,
     /// Not reported yet (Spyhop plan task 7). null means unknown.
     pub window_rules: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema, PartialEq)]
+pub struct GameModeSummary {
+    /// "on" or "off". With the deciding machine unreachable, read from its peers: "on" while any
+    /// peer is paused (see `problems`).
+    pub state: String,
+    /// "automatic" (detection decides), "manual" (a person set it; holds until set back to
+    /// automatic), or "lease" (read from a paused peer while the deciding machine is unreachable).
+    pub source: String,
+    /// The machine that detects games and decides.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decided_on: Option<String>,
+    /// When it last turned on or off, UTC (RFC 3339).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// What is paused right now, as "machine: unit (how)". Restored when game mode ends.
+    pub paused: Vec<String>,
+    /// Pause or restore steps that failed, and why the state may be incomplete.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema, PartialEq)]
@@ -133,6 +158,10 @@ pub struct UnitInfo {
     pub failed: bool,
     /// The person allowed restarting it from Spyhop (not through this server, which only reads).
     pub controllable: bool,
+    /// Set when game mode paused this unit on purpose: "timer stopped" or "frozen". It is
+    /// restored when game mode ends; not a failure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused_by_game_mode: Option<String>,
     /// When it last entered the active state, UTC (RFC 3339).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_since: Option<String>,
@@ -183,7 +212,7 @@ impl SpyhopMcp {
     /// Every machine of the fleet: reachable or not, failed units, CPU and memory.
     #[tool(
         name = "fleet_status",
-        description = "Overview of every machine Spyhop watches: whether its agent answers, which systemd units failed, CPU and memory use, troubled Docker containers. Start here.",
+        description = "Overview of every machine Spyhop watches: whether its agent answers, which systemd units failed, CPU and memory use, troubled Docker containers, and game mode (whether heavy work is paused while the person plays, and what is paused). Start here.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn fleet_status(&self) -> Result<Json<FleetStatus>, String> {
@@ -194,7 +223,7 @@ impl SpyhopMcp {
     /// Units, filtered by machine, glob and failure.
     #[tool(
         name = "unit_status",
-        description = "systemd services and timers on the fleet's machines: state, last result, failure, last and next timer run (UTC). Filter by machine, by a glob on the unit name (e.g. \"mercado-*.timer\"), or failed_only.",
+        description = "systemd services and timers on the fleet's machines: state, last result, failure, last and next timer run (UTC), and whether game mode paused it on purpose. Filter by machine, by a glob on the unit name (e.g. \"mercado-*.timer\"), or failed_only.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn unit_status(
@@ -354,8 +383,85 @@ pub fn summarize(fleet: &Fleet) -> FleetStatus {
         .collect();
     FleetStatus {
         machines,
-        game_mode: None,
+        game_mode: game_mode_summary(fleet),
         window_rules: None,
+    }
+}
+
+fn pause_how(kind: PauseKind) -> &'static str {
+    match kind {
+        PauseKind::StopTimer => "timer stopped",
+        PauseKind::Freeze => "frozen",
+        PauseKind::EndTask => "task ended",
+    }
+}
+
+/// The deciding machine's view when it answers; otherwise what the peers say, so a paused
+/// fleet never reads as "off" just because the deciding machine is down.
+fn game_mode_summary(fleet: &Fleet) -> Option<GameModeSummary> {
+    let reporting: Vec<(&str, &GameModeStatus)> = fleet
+        .machines
+        .iter()
+        .filter(|e| e.reachable)
+        .filter_map(|e| Some((e.name.as_str(), e.machine.as_ref()?.game_mode.as_ref()?)))
+        .collect();
+    if reporting.is_empty() {
+        return None;
+    }
+    let mut paused = Vec::new();
+    let mut problems = Vec::new();
+    for (name, g) in &reporting {
+        paused.extend(
+            g.paused
+                .iter()
+                .map(|a| format!("{name}: {} ({})", a.unit, pause_how(a.kind))),
+        );
+        problems.extend(g.errors.iter().map(|e| format!("{name}: {e}")));
+    }
+    let decided_on = reporting.iter().find_map(|(_, g)| g.detector.clone());
+    let detector = reporting
+        .iter()
+        .find(|(_, g)| g.role == GameModeRole::Detector)
+        .map(|(_, g)| *g);
+    let (state, source, since) = match detector {
+        Some(d) => (
+            on_off(d.state),
+            match d.source {
+                GameModeSource::Manual => "manual",
+                _ => "automatic",
+            },
+            d.since_ms,
+        ),
+        None => {
+            if let Some(name) = &decided_on {
+                problems.push(format!(
+                    "{name} decides game mode and does not answer; state read from its peers"
+                ));
+            }
+            match reporting
+                .iter()
+                .find(|(_, g)| g.state == GameModeSetting::On)
+            {
+                Some((_, g)) => ("on", "lease", g.since_ms),
+                // Nothing paused on the machines that answer.
+                None => ("off", "lease", None),
+            }
+        }
+    };
+    Some(GameModeSummary {
+        state: state.into(),
+        source: source.into(),
+        decided_on,
+        since: since.map(|ms| rfc3339(ms * 1000)),
+        paused,
+        problems,
+    })
+}
+
+fn on_off(s: GameModeSetting) -> &'static str {
+    match s {
+        GameModeSetting::On => "on",
+        _ => "off",
     }
 }
 
@@ -385,7 +491,15 @@ pub fn filter_units(fleet: &Fleet, args: &UnitStatusArgs) -> Result<UnitStatus, 
                 .iter()
                 .filter(|u| !args.failed_only || u.failed)
                 .filter(|u| args.pattern.as_deref().is_none_or(|p| fnmatch(p, &u.name)))
-                .map(|u| unit_info(&entry.name, u)),
+                .map(|u| {
+                    let mut info = unit_info(&entry.name, u);
+                    info.paused_by_game_mode = machine
+                        .game_mode
+                        .as_ref()
+                        .and_then(|g| g.paused.iter().find(|a| a.unit == u.name))
+                        .map(|a| pause_how(a.kind).to_owned());
+                    info
+                }),
         );
     }
     Ok(UnitStatus { units, unreachable })
@@ -401,6 +515,7 @@ fn unit_info(machine: &str, u: &UnitState) -> UnitInfo {
         result: u.result.clone(),
         failed: u.failed,
         controllable: u.controllable,
+        paused_by_game_mode: None,
         active_since: u.active_enter_usec.map(rfc3339),
         last_run: u.last_trigger_usec.map(rfc3339),
         next_run: u.next_elapse_usec.map(rfc3339),
