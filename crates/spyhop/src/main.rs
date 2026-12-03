@@ -101,9 +101,7 @@ fn mcp(args: &McpArgs) -> ExitCode {
         };
         // This machine's port when its section can be picked by host name.
         let hostname = gethostname::gethostname().to_string_lossy().into_owned();
-        fleet
-            .select(None, &hostname, Os::current())
-            .map_or(fleet.auth.port, |s| s.machine.port(&fleet.auth))
+        pick(&fleet, None, &hostname).map_or(fleet.auth.port, |(s, _)| s.machine.port(&fleet.auth))
     });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -152,14 +150,62 @@ fn load(args: &ConfigArgs) -> Option<(PathBuf, Fleet, String)> {
     }
 }
 
+/// The names this machine may be picked by: its host name and, on macOS, its Bonjour
+/// `LocalHostName` (what the Tailscale node name comes from). macOS reports its host name as an
+/// IP address when none is set (seen on the worked example's Mac, `192.168.1.104`).
+fn host_candidates(hostname: &str) -> Vec<String> {
+    let mut names = vec![hostname.to_owned()];
+    if cfg!(target_os = "macos")
+        && let Ok(out) = std::process::Command::new("scutil")
+            .args(["--get", "LocalHostName"])
+            .output()
+        && out.status.success()
+    {
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        if !name.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// This machine's section and the host name that picked it (`None` for `--machine`).
+fn pick<'a>(
+    fleet: &'a Fleet,
+    machine: Option<&'a str>,
+    hostname: &str,
+) -> Result<(Selected<'a>, Option<String>), String> {
+    if machine.is_some() {
+        return fleet
+            .select(machine, hostname, Os::current())
+            .map(|s| (s, None));
+    }
+    let names = host_candidates(hostname);
+    let mut first_error = None;
+    for name in &names {
+        match fleet.select(None, name, Os::current()) {
+            Ok(s) => return Ok((s, Some(name.clone()))),
+            Err(e) => {
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    let e = first_error.unwrap_or_default();
+    Err(if names.len() > 1 {
+        format!("{e} (also tried {:?})", &names[1..])
+    } else {
+        e
+    })
+}
+
 fn select<'a>(
     path: &std::path::Path,
     fleet: &'a Fleet,
     args: &'a ConfigArgs,
     hostname: &str,
 ) -> Option<Selected<'a>> {
-    fleet
-        .select(args.machine.as_deref(), hostname, Os::current())
+    pick(fleet, args.machine.as_deref(), hostname)
+        .map(|(s, _)| s)
         .map_err(|e| eprintln!("{}: valid, but {e}", path.display()))
         .ok()
 }
@@ -173,7 +219,13 @@ fn check(args: &ConfigArgs) -> ExitCode {
     };
     let by = match selected.by {
         SelectedBy::Flag => "--machine".to_owned(),
-        SelectedBy::Hostname => format!("host name {hostname:?}"),
+        SelectedBy::Hostname => {
+            let name = pick(&fleet, None, &hostname)
+                .ok()
+                .and_then(|(_, n)| n)
+                .unwrap_or(hostname.clone());
+            format!("host name {name:?}")
+        }
     };
     println!(
         "{}: ok, {} machine(s)",

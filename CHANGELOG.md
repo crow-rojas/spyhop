@@ -8,6 +8,11 @@ All notable changes to Spyhop are listed here. The format follows
 
 The first release the release workflow publishes by itself.
 
+### Fixed
+
+- A restarted plugin worker no longer refuses log and restart requests from an open panel with
+  "unknown machine": it polls once first.
+
 ### Added
 
 - The Spyhop icon and logo (`assets/`): in the README, as the phone page's favicon and home
@@ -21,6 +26,12 @@ The first release the release workflow publishes by itself.
 
 ### Changed
 
+- The Orca panel is redesigned for the sidebar (320-400 px): fleet, machine and unit views with
+  back buttons, problems first, a service and its timer as one row with next and last run, and
+  logs in the unit's detail (short times, ERR/WARN tags, a Wrap switch). See
+  `docs/panel-design.md`.
+- On macOS the agent also matches its section by `scutil --get LocalHostName` when the host name
+  is an IP address, which macOS reports when no host name is set.
 - The aarch64 macOS binary is cross-compiled on GitHub's Intel macOS runner.
 - The release workflow's token is read-only, except in the jobs that create and announce the
   release, and it creates the release on the pushed tag. Dependabot proposes weekly updates for

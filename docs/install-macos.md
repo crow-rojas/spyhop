@@ -53,9 +53,12 @@ chmod 600 ~/Library/"Application Support"/Spyhop/fleet.toml
 
 `check` must pick this Mac's section by host name (the machine with `os = "macos"` whose
 `hostname`, default the section name, matches the first label of the Mac's host name,
-case-insensitively). If it picks none, set `hostname` in the section to the first label of
-`hostname` (for example `cristobals-macbook-pro-1`), or add `--machine <name>` to the commands and
-to `ProgramArguments` in the LaunchAgent. From v0.1.1 on this path is the default, so `--config` can
+case-insensitively). macOS often reports its host name as an IP address (`192.168.1.104`) when no
+`HostName` is set, so from v0.1.1 the agent also tries the Bonjour name,
+`scutil --get LocalHostName` (`Cristobals-MacBook-Pro-1`, which the Tailscale node name comes
+from). With v0.1.0, or if it still picks none, add `--machine <name>` to the commands and
+to `ProgramArguments` in the LaunchAgent (two more `<string>` lines after `agent`), or set
+`hostname` in the section to what `scutil --get LocalHostName` prints. From v0.1.1 on this path is the default, so `--config` can
 be left out of the commands you type.
 
 ## 3. Try it in the foreground

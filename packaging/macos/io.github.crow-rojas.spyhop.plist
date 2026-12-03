@@ -5,6 +5,8 @@
   launchd does not expand ~ or $HOME: replace __HOME__ with your home directory, e.g.
     sed "s|__HOME__|$HOME|g" io.github.crow-rojas.spyhop.plist > ~/Library/LaunchAgents/io.github.crow-rojas.spyhop.plist
   The log directory must exist before launchd starts it (mkdir -p ~/Library/Logs/Spyhop).
+  If `spyhop check` picks no machine, add two strings after "agent": the machine flag
+  (docs/install-macos.md) and your section's name, e.g. mac.
 -->
 <plist version="1.0">
 <dict>
