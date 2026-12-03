@@ -1871,7 +1871,7 @@ dependencies = [
 
 [[package]]
 name = "spyhop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64",
@@ -1898,7 +1898,7 @@ dependencies = [
 
 [[package]]
 name = "spyhop-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
  "serde",
@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "spyhop-linux"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bollard",
  "futures-util",
@@ -1924,11 +1924,11 @@ dependencies = [
 
 [[package]]
 name = "spyhop-macos"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "spyhop-windows"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "spyhop-core",

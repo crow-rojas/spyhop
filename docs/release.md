@@ -23,7 +23,7 @@ One tag, `vX.Y.Z`, releases both halves:
 1. `CHANGELOG.md`: the release's section has its date (`## [0.1.0] - YYYY-MM-DD`, not
    `Unreleased`); dist uses that section as the GitHub Release notes.
 2. The version is the same in three places: `version` in the root `Cargo.toml`
-   (`[workspace.package]`), `version` in `plugin/orca-plugin.json`, and the tag. All are `0.1.0`
+   (`[workspace.package]`), `version` in `plugin/orca-plugin.json`, and the tag. All are `0.1.1`
    today.
 3. `main` is green in CI, and `release.yml` is on `main` (it changes `.github/workflows`, so it is
    pushed from a machine whose token has the `workflow` scope).
