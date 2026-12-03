@@ -347,6 +347,68 @@ pub struct GameModeStatus {
     pub errors: Vec<String>,
 }
 
+/// `POST /api/v1/tasks/{task}/{action}` (Windows scheduled tasks in `control`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskAction {
+    Run,
+    End,
+}
+
+impl TaskAction {
+    pub fn parse(s: &str) -> Option<TaskAction> {
+        match s {
+            "run" => Some(TaskAction::Run),
+            "end" => Some(TaskAction::End),
+            _ => None,
+        }
+    }
+}
+
+/// The answer to a task action.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskActionResult {
+    pub task: String,
+    pub action: TaskAction,
+    /// The task's state right after (`running`, `ready`, ...).
+    pub state: String,
+}
+
+/// One window and what the rules say about it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindowEntry {
+    #[serde(flatten)]
+    pub window: crate::windows::WindowInfo,
+    /// 1-based monitor the window is on, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<u32>,
+    /// The rule that matches it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+}
+
+/// `GET /api/v1/windows`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindowsReport {
+    /// `x11`, `kwin`, `winvd`, `documented` (read-only desktops).
+    pub backend: String,
+    /// Virtual desktops, when the backend can count them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktops: Option<u32>,
+    pub windows: Vec<WindowEntry>,
+}
+
+/// `POST /api/v1/windows/apply`: what one pass did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApplyReport {
+    pub backend: String,
+    /// One line per change: `<rule>: <what>`.
+    pub changes: Vec<String>,
+    /// Matching windows left alone because they had the focus.
+    pub skipped_active: usize,
+    pub errors: Vec<String>,
+}
+
 /// Error body of every non-2xx answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApiError {

@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use spyhop_core::api::{ApplyReport, WindowEntry, WindowsReport};
 use spyhop_core::config::{Backend as BackendKind, Windows};
 use spyhop_core::windows::{Rules, plan};
 
@@ -103,15 +103,8 @@ pub fn choose(kind: BackendKind, session: &Session) -> Result<Chosen, String> {
     }
 }
 
-/// What one pass did.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct PassReport {
-    pub backend: String,
-    /// One line per change: `<rule>: <what>`.
-    pub changes: Vec<String>,
-    pub skipped_active: usize,
-    pub errors: Vec<String>,
-}
+/// What one pass did (the API's `ApplyReport`).
+pub type PassReport = ApplyReport;
 
 /// One pass of the rules over the session's windows.
 pub async fn pass(
@@ -139,6 +132,58 @@ pub async fn pass(
                 changes: vec!["script run (see KWin's journal for what it moved)".into()],
                 ..Default::default()
             })
+        }
+    }
+}
+
+/// The session's windows and the rule each matches (X11 only: a KWin script cannot answer).
+pub async fn list(
+    config: &Windows,
+    rules: &Rules,
+    session: &Session,
+) -> Result<WindowsReport, String> {
+    match choose(config.backend, session)? {
+        Chosen::Kwin => Err(
+            "listing windows is X11-only; KWin logs what its script moved in the user's journal"
+                .into(),
+        ),
+        Chosen::X11(display) => {
+            let rules = rules.clone();
+            tokio::task::spawn_blocking(move || {
+                let x = X11::connect(&display)?;
+                let monitors = x.monitors().unwrap_or_default();
+                let windows = x
+                    .windows()?
+                    .into_iter()
+                    .map(|w| {
+                        let monitor = w.geometry.and_then(|g| {
+                            let (cx, cy) = (g.x + g.w as i32 / 2, g.y + g.h as i32 / 2);
+                            monitors
+                                .iter()
+                                .position(|m| {
+                                    cx >= m.x
+                                        && cy >= m.y
+                                        && cx < m.x + m.w as i32
+                                        && cy < m.y + m.h as i32
+                                })
+                                .map(|i| i as u32 + 1)
+                        });
+                        let rule = rules.find(&w).map(|r| r.name.clone());
+                        WindowEntry {
+                            window: w,
+                            monitor,
+                            rule,
+                        }
+                    })
+                    .collect();
+                Ok(WindowsReport {
+                    backend: "x11".into(),
+                    desktops: Some(x.desktop_count()),
+                    windows,
+                })
+            })
+            .await
+            .map_err(|e| format!("X11 listing panicked: {e}"))?
         }
     }
 }

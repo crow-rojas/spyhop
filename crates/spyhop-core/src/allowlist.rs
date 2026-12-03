@@ -17,6 +17,9 @@ pub enum Manager {
     System,
     /// The user manager of `[machines.x.systemd].user`.
     User,
+    /// A Windows scheduled task (`[machines.x.tasks]`): listed among the units so every view
+    /// shows it, never matched by a systemd glob and never parsed from a unit path.
+    Task,
 }
 
 /// The unit type suffixes systemd knows.
@@ -70,6 +73,7 @@ impl fmt::Display for UnitRef {
         match self.manager {
             Manager::System => f.write_str(&self.name),
             Manager::User => write!(f, "user:{}", self.name),
+            Manager::Task => f.write_str(&self.name),
         }
     }
 }

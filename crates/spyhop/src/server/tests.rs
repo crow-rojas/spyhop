@@ -107,6 +107,10 @@ fn named_app(name: &str, url: &str, peers: Vec<Peer>) -> App<Fake> {
         metrics: Collector::new(),
         peers,
         peer_client: PeerClient::new().unwrap(),
+        tasks: Some(spyhop_core::config::Tasks {
+            watch: vec!["Chrome Extraction".into(), "Healthcheck crowpc".into()],
+            control: vec!["Chrome Extraction".into()],
+        }),
     }
 }
 
@@ -676,5 +680,71 @@ async fn phone_page_is_served_on_both_listeners() {
     assert_eq!(
         send(local(app()), req).await.0,
         StatusCode::MISDIRECTED_REQUEST
+    );
+}
+
+// --- tasks and windows routes (plan task 7) ---
+
+fn post_tailnet_empty(path: &str) -> Request<Body> {
+    Request::post(path)
+        .header("host", HOST)
+        .header("tailscale-user-login", LOGIN)
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn task_actions_need_watch_and_control_and_the_tailnet() {
+    // The fake backend has no tasks: an allowed task reaches it and gets its 503.
+    let (status, _) = send(
+        tailnet(app()),
+        post_tailnet_empty("/api/v1/tasks/Chrome%20Extraction/run"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let (status, _) = send(
+        tailnet(app()),
+        post_tailnet_empty("/api/v1/tasks/Healthcheck%20crowpc/end"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "watched, not in control");
+    let (status, _) = send(
+        tailnet(app()),
+        post_tailnet_empty("/api/v1/tasks/Other/run"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not watched");
+    let (status, _) = send(
+        tailnet(app()),
+        post_tailnet_empty("/api/v1/tasks/Chrome%20Extraction/delete"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "no such action");
+    let req = Request::post("/api/v1/tasks/Chrome%20Extraction/run")
+        .header("host", format!("127.0.0.1:{PORT}"))
+        .body(Body::empty())
+        .unwrap();
+    let status = send(local(app()), req).await.0;
+    assert!(
+        status == StatusCode::NOT_FOUND || status == StatusCode::METHOD_NOT_ALLOWED,
+        "local: {status}"
+    );
+}
+
+#[tokio::test]
+async fn windows_routes_without_rules() {
+    let (status, body) = send(local(app()), get_local("/api/v1/windows")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"], "this machine has no window rules");
+    let (status, _) = send(tailnet(app()), post_tailnet_empty("/api/v1/windows/apply")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let req = Request::post("/api/v1/windows/apply")
+        .header("host", format!("127.0.0.1:{PORT}"))
+        .body(Body::empty())
+        .unwrap();
+    let status = send(local(app()), req).await.0;
+    assert!(
+        status == StatusCode::NOT_FOUND || status == StatusCode::METHOD_NOT_ALLOWED,
+        "local: {status}"
     );
 }

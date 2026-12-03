@@ -25,7 +25,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router, middleware};
 use serde::Deserialize;
 use spyhop_core::allowlist::{Allowlist, UnitRef};
-use spyhop_core::api::{ApiError, Fleet, FleetEntry, Health, Logs, MachineState, UnitAction};
+use spyhop_core::api::{
+    ApiError, Fleet, FleetEntry, Health, Logs, MachineState, TaskAction, UnitAction,
+};
 use spyhop_core::backend::{Backend, ControlError, LogsError};
 use spyhop_core::config::Os;
 
@@ -51,6 +53,8 @@ pub struct App<B> {
     /// `[machines.<me>].peers` with their URLs.
     pub peers: Vec<Peer>,
     pub peer_client: PeerClient,
+    /// `[machines.<me>.tasks]`: Windows scheduled tasks by exact name.
+    pub tasks: Option<spyhop_core::config::Tasks>,
 }
 
 pub fn version() -> String {
@@ -64,6 +68,7 @@ fn read_routes<B: Backend>() -> Router<Arc<App<B>>> {
         .route("/api/v1/machine", get(machine::<B>))
         .route("/api/v1/fleet", get(fleet::<B>))
         .route("/api/v1/units/{unit}/logs", get(logs::<B>))
+        .route("/api/v1/windows", get(windows::<B>))
         .fallback(not_found)
 }
 
@@ -82,6 +87,8 @@ pub fn local_router<B: Backend>(app: Arc<App<B>>, guard: LocalGuard) -> Router {
 pub fn tailnet_router<B: Backend>(app: Arc<App<B>>, guard: TailnetGuard) -> Router {
     read_routes::<B>()
         .route("/api/v1/units/{unit}/{action}", post(control::<B>))
+        .route("/api/v1/tasks/{task}/{action}", post(task_action::<B>))
+        .route("/api/v1/windows/apply", post(apply_windows::<B>))
         .layer(middleware::from_fn_with_state(
             Arc::new(guard),
             guard::tailnet,
@@ -290,6 +297,68 @@ async fn control<B: Backend>(
             error(StatusCode::BAD_GATEWAY, e)
         }
     }
+}
+
+/// Windows and the rule each matches (plan tasks 7 and 10).
+async fn windows<B: Backend>(State(app): State<Arc<App<B>>>) -> Response {
+    match app.backend.windows().await {
+        None => error(StatusCode::NOT_FOUND, "this machine has no window rules"),
+        Some(Ok(report)) => Json(report).into_response(),
+        Some(Err(e)) => error(StatusCode::SERVICE_UNAVAILABLE, e),
+    }
+}
+
+/// Runs the window rules now (tailnet only).
+async fn apply_windows<B: Backend>(State(app): State<Arc<App<B>>>, headers: HeaderMap) -> Response {
+    let login = login(&headers);
+    match app.backend.apply_windows().await {
+        None => error(StatusCode::NOT_FOUND, "this machine has no window rules"),
+        Some(Ok(report)) => {
+            tracing::info!(%login, changes = report.changes.len(), "window rules applied on request");
+            Json(report).into_response()
+        }
+        Some(Err(e)) => error(StatusCode::SERVICE_UNAVAILABLE, e),
+    }
+}
+
+/// Runs or ends a Windows scheduled task (tailnet only): the exact name must be in both
+/// `[tasks].watch` and `[tasks].control` (spec §4: task names are exact).
+async fn task_action<B: Backend>(
+    State(app): State<Arc<App<B>>>,
+    Path((task, action)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let tasks = app.tasks.as_ref();
+    if !tasks.is_some_and(|t| t.watch.contains(&task)) {
+        return error(StatusCode::NOT_FOUND, "no such task");
+    }
+    let Some(action) = TaskAction::parse(&action) else {
+        return error(StatusCode::NOT_FOUND, "no such route");
+    };
+    let login = login(&headers);
+    if !tasks.is_some_and(|t| t.control.contains(&task)) {
+        tracing::warn!(%login, %task, ?action, "refused: task not in control");
+        return error(StatusCode::FORBIDDEN, "task is not in control");
+    }
+    tracing::info!(%login, %task, ?action, "task action");
+    match app.backend.task_action(&task, action).await {
+        Ok(result) => Json(result).into_response(),
+        Err(ControlError::Unavailable(e)) => error(StatusCode::SERVICE_UNAVAILABLE, e),
+        Err(ControlError::Denied(e)) => error(StatusCode::FORBIDDEN, e),
+        Err(ControlError::Failed(e)) => {
+            tracing::warn!(%login, %task, ?action, "failed: {e}");
+            error(StatusCode::BAD_GATEWAY, e)
+        }
+    }
+}
+
+/// The caller's login; the tailnet guard already required an allowed one.
+fn login(headers: &HeaderMap) -> String {
+    headers
+        .get(guard::LOGIN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("?")
+        .to_owned()
 }
 
 #[cfg(test)]

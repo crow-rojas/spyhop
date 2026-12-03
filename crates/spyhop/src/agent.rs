@@ -49,6 +49,7 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
         metrics: Collector::new(),
         peers: peers::from_config(fleet, selected.name),
         peer_client: PeerClient::new()?,
+        tasks: m.tasks.clone(),
     });
     #[cfg(target_os = "linux")]
     if app.backend.has_window_rules() {

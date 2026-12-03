@@ -30,6 +30,9 @@ use tokio::sync::Mutex;
 use crate::passwd::Account;
 use crate::systemd::{RawUnit, Systemd};
 
+/// `Manager::Task` units exist only on Windows agents.
+const NO_TASKS: &str = "scheduled tasks exist on Windows agents only";
+
 /// Unit state is read per request and cached this long (plan task 2).
 const CACHE: Duration = Duration::from_secs(2);
 
@@ -98,10 +101,9 @@ impl LinuxBackend {
         self.windows.is_some()
     }
 
-    /// One pass of the window rules (plan task 10); `None` without rules. The desktop session
-    /// is read from the user manager's environment when `[systemd].user` is set.
-    pub async fn window_pass(&self) -> Option<Result<desktop::PassReport, String>> {
-        let w = self.windows.as_ref()?;
+    /// The desktop session (from the user manager's environment when `[systemd].user` is set)
+    /// and, for KWin, the user's session bus.
+    async fn session(&self) -> (desktop::Session, Option<(Account, zbus::Connection)>) {
         let mut session_lines = Vec::new();
         let mut user = None;
         if self.user.is_some() {
@@ -119,7 +121,16 @@ impl LinuxBackend {
                 }
             }
         }
-        let session = desktop::Session::from_env_lines(&session_lines).or_process_env();
+        (
+            desktop::Session::from_env_lines(&session_lines).or_process_env(),
+            user,
+        )
+    }
+
+    /// One pass of the window rules (plan task 10); `None` without rules.
+    pub async fn window_pass(&self) -> Option<Result<desktop::PassReport, String>> {
+        let w = self.windows.as_ref()?;
+        let (session, user) = self.session().await;
         let result = desktop::pass(
             &w.config,
             &w.rules,
@@ -152,6 +163,7 @@ impl LinuxBackend {
         let slot = match manager {
             Manager::System => &self.system,
             Manager::User => &self.user_bus,
+            Manager::Task => return Err(NO_TASKS.into()),
         };
         let mut conn = slot.lock().await;
         if conn.is_none() {
@@ -170,6 +182,7 @@ impl LinuxBackend {
         let slot = match manager {
             Manager::System => &self.system,
             Manager::User => &self.user_bus,
+            Manager::Task => return Err(NO_TASKS.into()),
         };
         let mut conn = slot.lock().await;
         if conn.is_none() {
@@ -182,6 +195,7 @@ impl LinuxBackend {
         match manager {
             Manager::System => Systemd::system().await,
             Manager::User => Systemd::user(self.account()?, passwd::effective_uid()).await,
+            Manager::Task => Err(NO_TASKS.into()),
         }
     }
 
@@ -273,6 +287,16 @@ impl Backend for LinuxBackend {
         health
     }
 
+    async fn windows(&self) -> Option<Result<spyhop_core::api::WindowsReport, String>> {
+        let w = self.windows.as_ref()?;
+        let (session, _) = self.session().await;
+        Some(desktop::list(&w.config, &w.rules, &session).await)
+    }
+
+    async fn apply_windows(&self) -> Option<Result<spyhop_core::api::ApplyReport, String>> {
+        self.window_pass().await
+    }
+
     async fn units(&self) -> UnitsReport {
         let mut cache = self.cache.lock().await;
         if let Some((at, report)) = cache.as_ref()
@@ -289,6 +313,7 @@ impl Backend for LinuxBackend {
         let uid = match unit.manager {
             Manager::System => None,
             Manager::User => Some(self.account().map_err(LogsError::Unavailable)?.uid),
+            Manager::Task => return Err(LogsError::Unavailable(NO_TASKS.into())),
         };
         let argv = journal::argv(unit, lines, uid)
             .ok_or_else(|| LogsError::Unavailable("no uid for user: unit".into()))?;

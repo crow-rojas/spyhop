@@ -9,8 +9,8 @@ use std::future::Future;
 
 use crate::allowlist::UnitRef;
 use crate::api::{
-    BackendStatus, Container, GameSignal, LogLine, PauseAction, UnitAction, UnitActionResult,
-    UnitState,
+    ApplyReport, BackendStatus, Container, GameSignal, LogLine, PauseAction, TaskAction,
+    TaskActionResult, UnitAction, UnitActionResult, UnitState, WindowsReport,
 };
 
 /// Units read in one pass, with what went wrong on the way.
@@ -87,5 +87,28 @@ pub trait Backend: Send + Sync + 'static {
     fn resume(&self, action: &PauseAction) -> impl Future<Output = Result<(), String>> + Send {
         let _ = action;
         async { Err("game mode cannot resume on this OS".to_owned()) }
+    }
+
+    /// Windows and the rule each matches: `None` when this machine has no window rules.
+    fn windows(&self) -> impl Future<Output = Option<Result<WindowsReport, String>>> + Send {
+        async { None }
+    }
+
+    /// Runs the window rules now: `None` when this machine has no window rules.
+    fn apply_windows(&self) -> impl Future<Output = Option<Result<ApplyReport, String>>> + Send {
+        async { None }
+    }
+
+    /// Runs or ends a scheduled task the server already checked against `control` and `watch`.
+    fn task_action(
+        &self,
+        _task: &str,
+        _action: TaskAction,
+    ) -> impl Future<Output = Result<TaskActionResult, ControlError>> + Send {
+        async {
+            Err(ControlError::Unavailable(
+                "scheduled tasks exist on Windows agents only".into(),
+            ))
+        }
     }
 }

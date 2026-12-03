@@ -40,6 +40,7 @@ pub fn argv(unit: &UnitRef, lines: u32, user_uid: Option<u32>) -> Option<Vec<Str
                 format!("_UID={uid}"),
             ]);
         }
+        Manager::Task => return None,
     }
     Some(argv)
 }
