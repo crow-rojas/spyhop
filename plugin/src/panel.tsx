@@ -170,7 +170,7 @@ function MachineView({ entry }: { entry: SpyhopFleetEntry }) {
           if (keys[0]) void showLogs(entry.name, keys[0])
         }}
       />
-      {selectedUnit?.controllable ? (
+      {selectedUnit?.controllable && selectedUnit.manager !== 'task' ? (
         <Row gap="sm">
           <Button
             variant="outline"
@@ -188,7 +188,11 @@ function MachineView({ entry }: { entry: SpyhopFleetEntry }) {
           ) : null}
         </Row>
       ) : null}
-      {selectedHere && shown?.key === `${entry.name}/${selectedHere}` ? (
+      {selectedUnit?.manager === 'task' ? (
+        <Text muted size="xs">
+          {`${selectedUnit.name} is a scheduled task: it has no journal, and its log file is not read yet.`}
+        </Text>
+      ) : selectedHere && shown?.key === `${entry.name}/${selectedHere}` ? (
         shown.error ? (
           <Callout tone="danger" title={`Logs of ${selectedHere}`}>
             <Text>{shown.error}</Text>

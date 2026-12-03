@@ -4,7 +4,7 @@
 //! The `spyhop` binary: `spyhop check`, `spyhop agent` and `spyhop mcp`.
 
 mod agent;
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 mod basic;
 mod game;
 mod mcp;
@@ -42,6 +42,10 @@ struct ConfigArgs {
 enum Command {
     /// Validate fleet.toml and print the resolved section for this machine.
     Check(ConfigArgs),
+    /// Windows: try the virtual desktop calls in this process and print what they saw. The agent
+    /// runs it as a child process before trusting winvd (spec §15 risk 1).
+    #[command(hide = true)]
+    DesktopsProbe,
     /// Run the agent: serve this machine on 127.0.0.1:<port> and the tailnet socket.
     Agent(ConfigArgs),
     /// Serve the read-only MCP tools on stdin/stdout, reading the local agent.
@@ -61,6 +65,7 @@ struct McpArgs {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Check(args) => check(&args),
+        Command::DesktopsProbe => desktops_probe(),
         Command::Agent(args) => agent(&args),
         Command::Mcp(args) => mcp(&args),
     }
@@ -190,4 +195,27 @@ fn agent(args: &ConfigArgs) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[cfg(windows)]
+fn desktops_probe() -> ExitCode {
+    match spyhop_windows::vdesk::probe() {
+        Ok(result) => {
+            println!(
+                "{}",
+                serde_json::to_string(&result).expect("probe result serializes")
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn desktops_probe() -> ExitCode {
+    eprintln!("desktops-probe is for Windows agents");
+    ExitCode::FAILURE
 }
