@@ -6,8 +6,7 @@ All notable changes to Spyhop are listed here. The format follows
 
 ## [0.1.1] - Unreleased
 
-The first published release: 0.1.0 was tagged, but its arm64 macOS build never got a runner, so it
-has no binaries. Everything listed under 0.1.0 is included.
+The first release the release workflow publishes by itself.
 
 ### Added
 
@@ -24,13 +23,15 @@ has no binaries. Everything listed under 0.1.0 is included.
 
 - The aarch64 macOS binary is cross-compiled on GitHub's Intel macOS runner.
 - The release workflow's token is read-only, except in the jobs that create and announce the
-  release. Dependabot proposes weekly updates for crates and GitHub Actions.
+  release, and it creates the release on the pushed tag. Dependabot proposes weekly updates for
+  crates and GitHub Actions.
 - The README has a quickstart with the installer one-liners.
 
-## [0.1.0] - 2026-12-02
+## [0.1.0] - 2026-12-03
 
-Tagged only: the release build did not finish, so there are no 0.1.0 binaries.
-The first version: one agent per machine, an Orca plugin and a phone page.
+The first version: one agent per machine, an Orca plugin and a phone page. Its GitHub Release was
+created by hand from the workflow's artifacts: the arm64 macOS runner was hard to get, and the
+release step failed with a 403, which 0.1.1 fixes.
 
 ### Added
 
