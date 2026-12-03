@@ -37,3 +37,7 @@ rmcp = { version = "3.12.1", features = ["client"] }
 serde_json = "1.0.154"
 sha2 = "0.11.3"
 tower = { version = "0.5.3", features = ["util"] }
+
+# Released with dist (plan task 12) although the crate is not published to crates.io.
+[package.metadata.dist]
+dist = true
