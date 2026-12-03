@@ -33,3 +33,9 @@ include = ["CREDITS.md", "packaging/linux/spyhop.service"]
 "actions/upload-artifact" = "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 "actions/download-artifact" = "9000827ccba6bdab643e8b6fd33ac0654aef8333"
 "actions/attest" = "1e69f48acb82d1966a394da916b4c1698aa569d6"
+
+# macos-15 (arm64) runners were not acquired for v0.1.0 (the job timed out twice), so the
+# aarch64 macOS binary is cross-compiled on the Intel runner.
+[dist.github-custom-runners.aarch64-apple-darwin]
+runner = "macos-15-intel"
+host = "x86_64-apple-darwin"
