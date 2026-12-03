@@ -35,9 +35,17 @@ One tag, `vX.Y.Z`, releases both halves:
    ```
 
    After changing `dist-workspace.toml`, regenerate `release.yml` and commit both. Because
-   `release.yml` carries a hand edit (a read-only token, `contents: write` only on `host` and
-   `announce`), `allow-dirty = ["ci"]` stops `dist generate` from touching it: comment that line
-   out, run `dist generate`, put the permissions edit back, and restore the line.
+   `release.yml` carries two hand edits, `allow-dirty = ["ci"]` stops `dist generate` from
+   touching it: comment that line out, run `dist generate`, put both edits back, and restore the
+   line. The edits:
+   - a read-only token, with `contents: write` only on `host` and `announce`;
+   - `gh release create … --verify-tag` instead of dist's `--target "$RELEASE_COMMIT"`.
+     [GitHub's release API](https://docs.github.com/en/rest/releases/releases#create-a-release)
+     refuses `GITHUB_TOKEN` a release whose `target_commitish` adds or modifies files under
+     `.github/workflows/` relative to the default branch. v0.1.0's `host` job failed that way
+     (HTTP 403 "Resource not accessible by integration"): its tag was `30108df`, and `main`'s
+     `release.yml` had changed since (`a7e38b9`). The tag exists because pushing it starts the
+     workflow, so no target is needed, and `--verify-tag` refuses to create one.
 5. Optional, to see an archive: `dist build --tag v0.1.0 --artifacts=all --target
    x86_64-unknown-linux-gnu` writes `target/distrib/`. Checked 2026-12-02 on crowpc-dev: the
    archive has the five files and `spyhop --version` prints `spyhop 0.1.0`.

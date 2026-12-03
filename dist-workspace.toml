@@ -17,9 +17,11 @@ install-path = "~/.local/bin"
 hosting = "github"
 # Whether to install an updater program
 install-updater = false
-# release.yml is edited by hand after `dist generate`: the workflow token is read-only and only
-# the host and announce jobs get contents: write. With allow-dirty, `dist generate` leaves the
-# file alone; to regenerate, comment this out, run `dist generate`, re-apply that edit.
+# release.yml is edited by hand after `dist generate`, in two places: the workflow token is
+# read-only and only the host and announce jobs get contents: write; and `gh release create`
+# takes --verify-tag instead of --target (docs/release.md says why). With allow-dirty,
+# `dist generate` leaves the file alone; to regenerate, comment this out, run `dist generate`,
+# re-apply both edits.
 allow-dirty = ["ci"]
 # Signed build provenance (GitHub artifact attestations) for every release artifact.
 github-attestations = true
