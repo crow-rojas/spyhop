@@ -65,9 +65,10 @@ fn read_routes<B: Backend>() -> Router<Arc<App<B>>> {
         .fallback(not_found)
 }
 
-/// The loopback listener's router: read-only.
+/// The loopback listener's router: read-only, plus `POST /mcp` for coding agents (spec D7).
 pub fn local_router<B: Backend>(app: Arc<App<B>>, guard: LocalGuard) -> Router {
     read_routes::<B>()
+        .route_service("/mcp", mcp_service(app.clone()))
         .layer(middleware::from_fn_with_state(
             Arc::new(guard),
             guard::local,
@@ -84,6 +85,51 @@ pub fn tailnet_router<B: Backend>(app: Arc<App<B>>, guard: TailnetGuard) -> Rout
             guard::tailnet,
         ))
         .with_state(app)
+}
+
+/// Serves the MCP tools over streamable HTTP, reading this agent in-process. rmcp's own
+/// `Host` check (loopback only) stays on; the listener's guard has already checked `Host` and
+/// `Origin` before a request gets here.
+fn mcp_service<B: Backend>(
+    app: Arc<App<B>>,
+) -> rmcp::transport::streamable_http_server::StreamableHttpService<
+    crate::mcp::SpyhopMcp,
+    rmcp::transport::streamable_http_server::session::local::LocalSessionManager,
+> {
+    use rmcp::transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+    };
+    let source: Arc<dyn crate::mcp::Source> = Arc::new(AppSource(app));
+    StreamableHttpService::new(
+        move || crate::mcp::SpyhopMcp::new(source.clone()).map_err(std::io::Error::other),
+        Arc::new(LocalSessionManager::default()),
+        StreamableHttpServerConfig::default(),
+    )
+}
+
+/// The MCP tools' view of this agent.
+struct AppSource<B>(Arc<App<B>>);
+
+impl<B: Backend> crate::mcp::Source for AppSource<B> {
+    fn fleet(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Fleet, String>> + Send + '_>>
+    {
+        Box::pin(async move { Ok(fleet_answer(&self.0).await) })
+    }
+
+    fn local_logs<'a>(
+        &'a self,
+        unit: &'a str,
+        lines: u32,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Logs, String>> + Send + 'a>>
+    {
+        Box::pin(async move {
+            logs_answer(&self.0, unit, lines)
+                .await
+                .map_err(|(_, message)| format!("{unit}: {message}"))
+        })
+    }
 }
 
 pub(crate) fn error(status: StatusCode, message: impl Into<String>) -> Response {
@@ -140,7 +186,12 @@ async fn machine<B: Backend>(State(app): State<Arc<App<B>>>) -> Json<MachineStat
 
 /// This machine first, then each peer's `/api/v1/machine`, all read at once (spec §5).
 async fn fleet<B: Backend>(State(app): State<Arc<App<B>>>) -> Json<Fleet> {
-    let (me, peers) = tokio::join!(machine_state(&app), app.peer_client.fetch_all(&app.peers));
+    Json(fleet_answer(&app).await)
+}
+
+/// The `/api/v1/fleet` answer; also what the MCP tools read (plan task 9).
+pub(crate) async fn fleet_answer<B: Backend>(app: &App<B>) -> Fleet {
+    let (me, peers) = tokio::join!(machine_state(app), app.peer_client.fetch_all(&app.peers));
     let me = FleetEntry {
         name: app.name.clone(),
         url: app.url.clone(),
@@ -152,7 +203,7 @@ async fn fleet<B: Backend>(State(app): State<Arc<App<B>>>) -> Json<Fleet> {
     let mut machines = Vec::with_capacity(1 + peers.len());
     machines.push(me);
     machines.extend(peers);
-    Json(Fleet { machines })
+    Fleet { machines }
 }
 
 #[derive(Deserialize)]
@@ -165,24 +216,34 @@ async fn logs<B: Backend>(
     Path(unit): Path<String>,
     Query(q): Query<LogsQuery>,
 ) -> Response {
+    match logs_answer(&app, &unit, q.lines.unwrap_or(DEFAULT_LINES)).await {
+        Ok(logs) => Json(logs).into_response(),
+        Err((status, message)) => error(status, message),
+    }
+}
+
+/// A watched unit's journal lines; also what the MCP `unit_logs` tool reads (plan task 9).
+pub(crate) async fn logs_answer<B: Backend>(
+    app: &App<B>,
+    unit: &str,
+    lines: u32,
+) -> Result<Logs, (StatusCode, String)> {
     // A name outside `watch` is 404, and never reaches the backend (spec §5).
-    let Some(unit_ref) = UnitRef::parse(&unit).filter(|u| app.allow.is_watched(u)) else {
-        return error(StatusCode::NOT_FOUND, "no such unit");
+    let Some(unit_ref) = UnitRef::parse(unit).filter(|u| app.allow.is_watched(u)) else {
+        return Err((StatusCode::NOT_FOUND, "no such unit".into()));
     };
-    let lines = q.lines.unwrap_or(DEFAULT_LINES).clamp(1, MAX_LINES);
-    match app.backend.logs(&unit_ref, lines).await {
-        Ok(lines) => Json(Logs {
+    match app.backend.logs(&unit_ref, lines.clamp(1, MAX_LINES)).await {
+        Ok(lines) => Ok(Logs {
             unit: unit_ref.to_string(),
             lines,
-        })
-        .into_response(),
-        Err(LogsError::Unavailable(e)) => error(StatusCode::SERVICE_UNAVAILABLE, e),
+        }),
+        Err(LogsError::Unavailable(e)) => Err((StatusCode::SERVICE_UNAVAILABLE, e)),
         Err(LogsError::Failed(e)) => {
             tracing::warn!(unit = %unit_ref, "log read failed: {e}");
-            error(
+            Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "reading the journal failed",
-            )
+                "reading the journal failed".into(),
+            ))
         }
     }
 }

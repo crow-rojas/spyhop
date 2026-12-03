@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Cristóbal Rojas
 
-//! The `spyhop` binary: `spyhop check` and `spyhop agent`; `spyhop mcp` in plan task 9.
+//! The `spyhop` binary: `spyhop check`, `spyhop agent` and `spyhop mcp`.
 
 mod agent;
 #[cfg(not(target_os = "linux"))]
 mod basic;
+mod mcp;
 mod metrics;
 mod peers;
 mod server;
@@ -42,12 +43,55 @@ enum Command {
     Check(ConfigArgs),
     /// Run the agent: serve this machine on 127.0.0.1:<port> and the tailnet socket.
     Agent(ConfigArgs),
+    /// Serve the read-only MCP tools on stdin/stdout, reading the local agent.
+    Mcp(McpArgs),
+}
+
+#[derive(clap::Args)]
+struct McpArgs {
+    /// The local agent's port [default: [auth].port of fleet.toml if readable, else 7307]
+    #[arg(long)]
+    port: Option<u16>,
+    /// Path to fleet.toml, read only for the port [default: $SPYHOP_CONFIG, else the platform path]
+    #[arg(long, value_name = "PATH")]
+    config: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Check(args) => check(&args),
         Command::Agent(args) => agent(&args),
+        Command::Mcp(args) => mcp(&args),
+    }
+}
+
+/// stdout carries the MCP protocol, so logs go to stderr and only warnings by default.
+fn mcp(args: &McpArgs) -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_env("SPYHOP_LOG")
+                .unwrap_or_else(|_| "warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let port = args.port.unwrap_or_else(|| {
+        let path = args
+            .config
+            .clone()
+            .or_else(|| std::env::var_os("SPYHOP_CONFIG").map(PathBuf::from))
+            .unwrap_or_else(default_config_path);
+        Fleet::load(&path).map_or(spyhop_core::config::DEFAULT_PORT, |f| f.auth.port)
+    });
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    match runtime.block_on(mcp::serve_stdio(port)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!("{e}");
+            ExitCode::FAILURE
+        }
     }
 }
 

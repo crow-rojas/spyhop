@@ -586,3 +586,62 @@ mod fleet {
             .unwrap()
     }
 }
+
+// --- POST /mcp on the local listener (plan task 9) ---
+
+fn mcp_initialize(origin: Option<&str>) -> Request<Body> {
+    let mut b = Request::post("/mcp")
+        .header("host", format!("127.0.0.1:{PORT}"))
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream");
+    if let Some(o) = origin {
+        b = b.header("origin", o);
+    }
+    let body = serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": { "name": "test", "version": "0" }
+        }
+    });
+    b.body(Body::from(body.to_string())).unwrap()
+}
+
+#[tokio::test]
+async fn mcp_answers_initialize_on_the_local_listener() {
+    let res = local(app()).oneshot(mcp_initialize(None)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("\"name\":\"spyhop\""), "{text}");
+    assert!(text.contains("\"tools\""), "{text}");
+}
+
+#[tokio::test]
+async fn mcp_refuses_a_foreign_origin_and_host() {
+    let res = local(app())
+        .oneshot(mcp_initialize(Some("https://evil.example")))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    let mut req = mcp_initialize(None);
+    req.headers_mut()
+        .insert("host", "evil.example".parse().unwrap());
+    assert_eq!(
+        local(app()).oneshot(req).await.unwrap().status(),
+        StatusCode::MISDIRECTED_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn mcp_is_not_on_the_tailnet_listener() {
+    let mut req = mcp_initialize(None);
+    req.headers_mut().insert("host", HOST.parse().unwrap());
+    req.headers_mut()
+        .insert("tailscale-user-login", LOGIN.parse().unwrap());
+    assert_eq!(
+        tailnet(app()).oneshot(req).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+}
