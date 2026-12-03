@@ -102,6 +102,11 @@ pub struct Machine {
     pub hostname: Option<String>,
     /// The machine's `tailscale serve` URL, used by peers and the plugin.
     pub url: String,
+    /// This machine's loopback port, when it cannot use `[auth].port`: a Windows host and its
+    /// WSL distro share `localhost` (WSL forwards the distro's ports to Windows), so one of the
+    /// two agents needs another port. The Windows tailnet listener is this port + 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub peers: Vec<String>,
     /// Windows Task Scheduler (Windows only).
@@ -121,6 +126,11 @@ pub struct Machine {
 }
 
 impl Machine {
+    /// The loopback port of this machine's agent: `port`, else `[auth].port`.
+    pub fn port(&self, auth: &Auth) -> u16 {
+        self.port.unwrap_or(auth.port)
+    }
+
     /// The name this machine is picked by: `hostname`, else the section name.
     pub fn host_name<'a>(&'a self, section: &'a str) -> &'a str {
         self.hostname.as_deref().unwrap_or(section)

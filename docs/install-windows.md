@@ -66,7 +66,9 @@ another account owns answers `403` (access denied).
 ## 4. Publish on the tailnet
 
 On Windows the tailnet listener is `127.0.0.1:<port+1>` (Tailscale serves no Unix sockets
-there), so with the default port:
+there), where port is `[machines.<name>].port` or else `[auth].port`. On a PC whose WSL distro
+also runs an agent, give the Windows machine its own `port` (e.g. 7317, serve 7318): WSL forwards
+its `localhost` ports to Windows. With the default port:
 
 ```powershell
 tailscale serve --bg 7308

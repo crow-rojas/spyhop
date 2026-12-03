@@ -115,6 +115,9 @@ fn machine(p: &mut Problems, fleet: &Fleet, name: &str, m: &Machine) {
     {
         p.push(at("hostname"), format!("{h:?} is not a host name"));
     }
+    if m.port == Some(0) {
+        p.push(at("port"), "must be 1-65535");
+    }
     if !(m.url.starts_with("https://") || m.url.starts_with("http://")) {
         p.push(at("url"), format!("{:?}: expected an http(s) URL", m.url));
     }

@@ -236,7 +236,7 @@ async fn serve<B: Backend>(
     selected: Selected<'_>,
     app: Arc<App<B>>,
 ) -> Result<(), String> {
-    let port = fleet.auth.port;
+    let port = selected.machine.port(&fleet.auth);
     let local = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
         .await
         .map_err(|e| format!("cannot listen on 127.0.0.1:{port}: {e}"))?;

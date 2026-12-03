@@ -285,6 +285,12 @@ Rules:
   `hostname` (default: the section name) matches the host name, case-insensitively on the first
   DNS label (`CROWPC` = `crowpc`, `mac.local` = `mac`). Two machines of one OS with the same host
   name are an error. A Mac named `Someones-MacBook-Pro` needs `hostname` or `--machine`.
+- `[machines.x].port` overrides `[auth].port` for one machine. A Windows host and its WSL2
+  distro share `localhost`: in WSL's default NAT mode, localhost forwarding relays the distro's
+  `127.0.0.1` ports to Windows (crowpc runs NAT mode, `wslinfo --networking-mode`, 2026-12-02),
+  so the two agents on crowpc cannot both use 7307. The worked install gives the Windows agent
+  7317, whose tailnet listener is then 7318. The plugin's MCP URL stays 7307, the WSL agent,
+  where Orca's agents run.
 - `user:` prefixes a unit of the user manager of `[machines.x.systemd].user` (required when any
   `user:` unit is listed); without it, the system manager.
 - A unit is controllable only if it matches both `control` and `watch` (checked at request time,

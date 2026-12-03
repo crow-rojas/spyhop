@@ -86,7 +86,14 @@ fn mcp(args: &McpArgs) -> ExitCode {
             .clone()
             .or_else(|| std::env::var_os("SPYHOP_CONFIG").map(PathBuf::from))
             .unwrap_or_else(default_config_path);
-        Fleet::load(&path).map_or(spyhop_core::config::DEFAULT_PORT, |f| f.auth.port)
+        let Ok(fleet) = Fleet::load(&path) else {
+            return spyhop_core::config::DEFAULT_PORT;
+        };
+        // This machine's port when its section can be picked by host name.
+        let hostname = gethostname::gethostname().to_string_lossy().into_owned();
+        fleet
+            .select(None, &hostname, Os::current())
+            .map_or(fleet.auth.port, |s| s.machine.port(&fleet.auth))
     });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
