@@ -19,7 +19,7 @@ Paths:
 From a GitHub release, with the shell installer (no sudo; it puts `spyhop` in `~/.local/bin`):
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/crow-rojas/spyhop/releases/download/v0.1.0/spyhop-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/crow-rojas/spyhop/releases/latest/download/spyhop-installer.sh | sh
 ~/.local/bin/spyhop --version
 ```
 
@@ -27,7 +27,7 @@ Or the archive by hand (`aarch64` for Apple silicon, `x86_64` for Intel):
 
 ```sh
 cd "$(mktemp -d)"
-curl --proto '=https' --tlsv1.2 -LsSfO https://github.com/crow-rojas/spyhop/releases/download/v0.1.0/spyhop-aarch64-apple-darwin.tar.xz
+curl --proto '=https' --tlsv1.2 -LsSfO https://github.com/crow-rojas/spyhop/releases/latest/download/spyhop-aarch64-apple-darwin.tar.xz
 tar -xJf spyhop-aarch64-apple-darwin.tar.xz
 mkdir -p ~/.local/bin
 install -m 0755 spyhop-aarch64-apple-darwin/spyhop ~/.local/bin/spyhop
@@ -55,7 +55,7 @@ chmod 600 ~/Library/"Application Support"/Spyhop/fleet.toml
 `hostname`, default the section name, matches the first label of the Mac's host name,
 case-insensitively). If it picks none, set `hostname` in the section to the first label of
 `hostname` (for example `cristobals-macbook-pro-1`), or add `--machine <name>` to the commands and
-to `ProgramArguments` in the LaunchAgent. In releases after v0.1.0 this path is the default, so `--config` can
+to `ProgramArguments` in the LaunchAgent. From v0.1.1 on this path is the default, so `--config` can
 be left out of the commands you type.
 
 ## 3. Try it in the foreground
