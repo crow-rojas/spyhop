@@ -17,9 +17,10 @@ pub mod x11;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use spyhop_core::allowlist::{Allowlist, Manager, UnitRef, split_patterns};
+use spyhop_core::allowlist::{Allowlist, Manager, UnitRef, matches_any, split_patterns};
 use spyhop_core::api::{
-    BackendStatus, Container, LogLine, UnitAction, UnitActionResult, UnitState,
+    BackendStatus, Container, LogLine, PauseAction, PauseKind, UnitAction, UnitActionResult,
+    UnitState,
 };
 use spyhop_core::backend::{Backend, ControlError, LogsError, UnitsReport};
 use spyhop_core::config::{
@@ -50,6 +51,9 @@ pub struct LinuxBackend {
     user_bus: Mutex<Option<Systemd>>,
     cache: Mutex<Option<(Instant, UnitsReport)>>,
     docker: Option<docker::Docker>,
+    /// `[game_mode].pause_timers` and `freeze_units` (spec §9).
+    pause_timers: Vec<String>,
+    freeze_units: Vec<String>,
     /// `[windows]` rules and the last pass's outcome (plan task 10).
     windows: Option<WindowRules>,
 }
@@ -84,6 +88,8 @@ impl LinuxBackend {
             user_bus: Mutex::new(None),
             cache: Mutex::new(None),
             docker: docker.map(|d| docker::Docker::new(&d.socket)),
+            pause_timers: Vec::new(),
+            freeze_units: Vec::new(),
             windows: windows.filter(|w| !w.rules.is_empty()).and_then(|w| {
                 // Validation already compiled every title regex.
                 let rules = spyhop_core::windows::Rules::new(&w.rules).ok()?;
@@ -145,6 +151,18 @@ impl LinuxBackend {
         };
         *w.last.lock().expect("not poisoned") = status;
         Some(result)
+    }
+
+    /// What game mode stops and freezes on this machine (`[machines.x.game_mode]`).
+    pub fn with_game_mode(
+        mut self,
+        game_mode: Option<&spyhop_core::config::MachineGameMode>,
+    ) -> Self {
+        if let Some(g) = game_mode {
+            self.pause_timers = g.pause_timers.clone();
+            self.freeze_units = g.freeze_units.clone();
+        }
+        self
     }
 
     fn account(&self) -> Result<Account, String> {
@@ -346,5 +364,65 @@ impl Backend for LinuxBackend {
             job,
             result,
         })
+    }
+
+    async fn pause_targets(&self) -> Result<Vec<PauseAction>, String> {
+        let globs: Vec<String> = self
+            .pause_timers
+            .iter()
+            .chain(&self.freeze_units)
+            .cloned()
+            .collect();
+        let (system, user) = split_patterns(&globs);
+        let mut out = Vec::new();
+        for (manager, patterns) in [(Manager::System, system), (Manager::User, user)] {
+            for raw in self.list(manager, &patterns).await? {
+                let unit = UnitRef {
+                    manager,
+                    name: raw.name.clone(),
+                };
+                let kind = if raw.name.ends_with(".timer")
+                    && matches_any(&self.pause_timers, &unit)
+                    && raw.active_state == "active"
+                {
+                    PauseKind::StopTimer
+                } else if raw.name.ends_with(".service")
+                    && matches_any(&self.freeze_units, &unit)
+                    && raw.active_state == "active"
+                    && raw.sub_state == "running"
+                    // Frozen by game mode already, or by someone else: not ours to record.
+                    && raw.freezer_state == "running"
+                {
+                    PauseKind::Freeze
+                } else {
+                    continue;
+                };
+                out.push(PauseAction {
+                    kind,
+                    unit: unit.to_string(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    async fn pause(&self, action: &PauseAction) -> Result<(), String> {
+        self.game_step(action, true).await
+    }
+
+    async fn resume(&self, action: &PauseAction) -> Result<(), String> {
+        self.game_step(action, false).await
+    }
+}
+
+impl LinuxBackend {
+    /// One game mode step on the unit's manager: stop/start a timer, freeze/thaw a service.
+    async fn game_step(&self, action: &PauseAction, pause: bool) -> Result<(), String> {
+        let unit = UnitRef::parse(&action.unit)
+            .ok_or_else(|| format!("{:?} is not a unit name", action.unit))?;
+        let conn = self.connection(unit.manager).await?;
+        let result = systemd::game_step(&conn, &unit.name, action.kind, pause).await;
+        *self.cache.lock().await = None;
+        result
     }
 }

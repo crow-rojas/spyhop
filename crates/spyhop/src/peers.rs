@@ -179,6 +179,62 @@ impl PeerClient {
     }
 }
 
+impl PeerClient {
+    /// `POST /api/v1/game-mode {mode}` to every peer at once (spec §9), in the order of `peers`.
+    pub async fn post_game_mode_all(
+        &self,
+        peers: &[Peer],
+        mode: spyhop_core::api::GameModeSetting,
+    ) -> Vec<(Peer, Result<(), String>)> {
+        let mut set = JoinSet::new();
+        for (i, peer) in peers.iter().enumerate() {
+            let this = self.clone();
+            let peer = peer.clone();
+            set.spawn(async move {
+                let r = tokio::time::timeout(this.timeout * 5, this.post_game_mode(&peer, mode))
+                    .await
+                    .unwrap_or_else(|_| Err("no answer in time".into()));
+                (i, peer, r)
+            });
+        }
+        let mut out = Vec::with_capacity(peers.len());
+        while let Some(joined) = set.join_next().await {
+            if let Ok(entry) = joined {
+                out.push(entry);
+            }
+        }
+        out.sort_by_key(|(i, ..)| *i);
+        out.into_iter().map(|(_, p, r)| (p, r)).collect()
+    }
+
+    async fn post_game_mode(
+        &self,
+        peer: &Peer,
+        mode: spyhop_core::api::GameModeSetting,
+    ) -> Result<(), String> {
+        let url = format!("{}/api/v1/game-mode", peer.url.trim_end_matches('/'));
+        let res = self
+            .client_for(peer)
+            .post(&url)
+            // Pausing a peer waits for its systemd jobs; allow more than a read.
+            .timeout(self.timeout * 5)
+            .json(&spyhop_core::api::GameModeRequest { mode })
+            .send()
+            .await
+            .map_err(|e| describe(&e))?;
+        let status = res.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let detail = res
+            .json::<spyhop_core::api::ApiError>()
+            .await
+            .map(|e| format!(": {}", e.error))
+            .unwrap_or_default();
+        Err(format!("HTTP {status}{detail}"))
+    }
+}
+
 fn builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .timeout(TIMEOUT)

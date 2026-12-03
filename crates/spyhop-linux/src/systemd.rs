@@ -14,7 +14,7 @@ use std::process::Stdio;
 
 use futures_util::StreamExt;
 use spyhop_core::allowlist::Manager;
-use spyhop_core::api::UnitAction;
+use spyhop_core::api::{PauseKind, UnitAction};
 use spyhop_core::backend::ControlError;
 use zbus::connection::Builder;
 use zbus::proxy::CacheProperties;
@@ -35,6 +35,8 @@ pub struct RawUnit {
     pub active_enter_usec: Option<u64>,
     pub next_elapse_usec: Option<u64>,
     pub last_trigger_usec: Option<u64>,
+    /// `running`, `frozen`, `freezing`, `thawing` (cgroup freezer).
+    pub freezer_state: String,
 }
 
 /// A connection to one systemd manager.
@@ -147,6 +149,7 @@ impl Systemd {
                 active_enter_usec: None,
                 next_elapse_usec: None,
                 last_trigger_usec: None,
+                freezer_state: String::new(),
             };
             let u = UnitProxy::builder(&self.conn)
                 .path(path.clone())
@@ -154,6 +157,8 @@ impl Systemd {
                 .build()
                 .await?;
             unit.active_enter_usec = nonzero(u.active_enter_timestamp().await?);
+            // Older systemd has no FreezerState: treat as running.
+            unit.freezer_state = u.freezer_state().await.unwrap_or_else(|_| "running".into());
             if unit.name.ends_with(".service") {
                 let s = ServiceProxy::builder(&self.conn)
                     .path(path)
@@ -215,6 +220,30 @@ pub async fn control(
     .ok()
     .flatten();
     Ok((job.to_string(), result))
+}
+
+/// Game mode on one unit (spec §9): `StopUnit`/`StartUnit` for timers, `FreezeUnit`/`ThawUnit`
+/// (the cgroup freezer, so a scrape mid-session resumes) for services. Start and stop are
+/// queued in `replace` mode; the timer's job is quick, so its result is not awaited.
+pub async fn game_step(
+    conn: &zbus::Connection,
+    name: &str,
+    kind: PauseKind,
+    pause: bool,
+) -> Result<(), String> {
+    let manager = ManagerProxy::new(conn).await.map_err(|e| e.to_string())?;
+    let (name, mode) = (name.to_owned(), "replace".to_owned());
+    let result = match (kind, pause) {
+        (PauseKind::StopTimer, true) => manager.stop_unit(name, mode).await.map(drop),
+        (PauseKind::StopTimer, false) => manager.start_unit(name, mode).await.map(drop),
+        (PauseKind::Freeze, true) => manager.freeze_unit(name).await,
+        (PauseKind::Freeze, false) => manager.thaw_unit(name).await,
+        (PauseKind::EndTask, _) => return Err("scheduled tasks exist on Windows only".into()),
+    };
+    result.map_err(|e| match control_error(e) {
+        ControlError::Denied(m) => format!("systemd refused: {m}"),
+        ControlError::Failed(m) | ControlError::Unavailable(m) => m,
+    })
 }
 
 /// A refusal for lack of privilege is `Denied`; anything else (no such unit, ...) `Failed`.

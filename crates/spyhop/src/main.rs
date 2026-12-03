@@ -6,6 +6,7 @@
 mod agent;
 #[cfg(not(target_os = "linux"))]
 mod basic;
+mod game;
 mod mcp;
 mod metrics;
 mod peers;

@@ -111,6 +111,7 @@ fn named_app(name: &str, url: &str, peers: Vec<Peer>) -> App<Fake> {
             watch: vec!["Chrome Extraction".into(), "Healthcheck crowpc".into()],
             control: vec!["Chrome Extraction".into()],
         }),
+        game: None,
     }
 }
 

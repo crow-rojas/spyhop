@@ -12,6 +12,9 @@ ExecStart=/usr/local/bin/spyhop agent --config /etc/spyhop/fleet.toml
 # /run/spyhop/tailnet.sock (mode 0600, root), what `tailscale serve` proxies to.
 RuntimeDirectory=spyhop
 RuntimeDirectoryMode=0700
+# game-mode.json: what game mode paused, restored on the next start after a crash (spec §9).
+StateDirectory=spyhop
+StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes

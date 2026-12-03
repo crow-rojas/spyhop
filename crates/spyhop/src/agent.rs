@@ -29,7 +29,8 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
     }
     #[cfg(target_os = "linux")]
     let backend =
-        spyhop_linux::LinuxBackend::new(m.systemd.as_ref(), m.docker.as_ref(), m.windows.as_ref());
+        spyhop_linux::LinuxBackend::new(m.systemd.as_ref(), m.docker.as_ref(), m.windows.as_ref())
+            .with_game_mode(m.game_mode.as_ref());
     #[cfg(not(target_os = "linux"))]
     let backend = crate::basic::MetricsOnly;
     let allow = m
@@ -50,7 +51,18 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
         peers: peers::from_config(fleet, selected.name),
         peer_client: PeerClient::new()?,
         tasks: m.tasks.clone(),
+        game: crate::game::Game::from_config(
+            fleet,
+            selected.name,
+            PeerClient::new()?,
+            &crate::game::state_dir(),
+        )
+        .map(Arc::new),
     });
+    if let Some(game) = &app.game {
+        tracing::info!(role = ?game.role, "game mode");
+        tokio::spawn(crate::game::run(app.clone()));
+    }
     #[cfg(target_os = "linux")]
     if app.backend.has_window_rules() {
         tokio::spawn(window_rules(app.clone()));

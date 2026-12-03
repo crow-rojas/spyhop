@@ -55,6 +55,8 @@ pub struct App<B> {
     pub peer_client: PeerClient,
     /// `[machines.<me>.tasks]`: Windows scheduled tasks by exact name.
     pub tasks: Option<spyhop_core::config::Tasks>,
+    /// Game mode, when this machine takes part (spec §9).
+    pub game: Option<Arc<crate::game::Game>>,
 }
 
 pub fn version() -> String {
@@ -69,6 +71,7 @@ fn read_routes<B: Backend>() -> Router<Arc<App<B>>> {
         .route("/api/v1/fleet", get(fleet::<B>))
         .route("/api/v1/units/{unit}/logs", get(logs::<B>))
         .route("/api/v1/windows", get(windows::<B>))
+        .route("/api/v1/game-mode", get(game_mode::<B>))
         .fallback(not_found)
 }
 
@@ -89,6 +92,7 @@ pub fn tailnet_router<B: Backend>(app: Arc<App<B>>, guard: TailnetGuard) -> Rout
         .route("/api/v1/units/{unit}/{action}", post(control::<B>))
         .route("/api/v1/tasks/{task}/{action}", post(task_action::<B>))
         .route("/api/v1/windows/apply", post(apply_windows::<B>))
+        .route("/api/v1/game-mode", post(set_game_mode::<B>))
         .layer(middleware::from_fn_with_state(
             Arc::new(guard),
             guard::tailnet,
@@ -185,7 +189,10 @@ async fn machine_state<B: Backend>(app: &App<B>) -> MachineState {
         units: report.units,
         metrics,
         containers,
-        game_mode: None,
+        game_mode: match &app.game {
+            Some(g) => Some(g.status().await),
+            None => None,
+        },
         errors,
     }
 }
@@ -359,6 +366,34 @@ fn login(headers: &HeaderMap) -> String {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("?")
         .to_owned()
+}
+
+/// `GET /api/v1/game-mode`: 404 on a machine that takes no part.
+async fn game_mode<B: Backend>(State(app): State<Arc<App<B>>>) -> Response {
+    match &app.game {
+        Some(g) => Json(g.status().await).into_response(),
+        None => error(StatusCode::NOT_FOUND, "game mode is not configured here"),
+    }
+}
+
+/// `POST /api/v1/game-mode {"mode": "on"|"off"|"auto"}` (tailnet only), logged with the login.
+async fn set_game_mode<B: Backend>(
+    State(app): State<Arc<App<B>>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let Some(game) = &app.game else {
+        return error(StatusCode::NOT_FOUND, "game mode is not configured here");
+    };
+    let Ok(req) = serde_json::from_slice::<spyhop_core::api::GameModeRequest>(&body) else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            r#"expected {"mode": "on" | "off" | "auto"}"#,
+        );
+    };
+    let login = login(&headers);
+    tracing::info!(%login, mode = ?req.mode, "game mode request");
+    Json(game.request(&app.backend, req.mode).await).into_response()
 }
 
 #[cfg(test)]
