@@ -1,4 +1,9 @@
-# Spyhop
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="Spyhop" height="72">
+  </picture>
+</h1>
 
 Watch over and arrange the machines your coding agents run on.
 
