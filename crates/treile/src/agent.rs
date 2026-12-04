@@ -64,6 +64,7 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
         })
         .unwrap_or_default();
     let app = Arc::new(App {
+        config_sha256: crate::server::config_sha256(fleet),
         backend,
         name: selected.name.to_owned(),
         os: m.os,

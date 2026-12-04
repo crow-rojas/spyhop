@@ -13,6 +13,7 @@ workspace = true
 
 
 [dependencies]
+sha2 = "0.11.3"
 clap = { version = "4.6.10", features = ["derive"] }
 gethostname = "1.1.0"
 treile-core = { path = "../treile-core" }
@@ -42,7 +43,6 @@ winresource = { version = "0.1.34", default-features = false }
 base64 = "0.23.1"
 http-body-util = "0.1.5"
 rmcp = { version = "3.12.1", features = ["client"] }
-sha2 = "0.11.3"
 tower = { version = "0.5.3", features = ["util"] }
 
 # Released with dist (plan task 12) although the crate is not published to crates.io.

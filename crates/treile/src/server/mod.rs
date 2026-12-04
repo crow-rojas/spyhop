@@ -57,6 +57,22 @@ pub struct App<B> {
     pub tasks: Option<treile_core::config::Tasks>,
     /// Game mode, when this machine takes part (spec §9).
     pub game: Option<Arc<crate::game::Game>>,
+    /// sha256 of the parsed fleet.toml: every machine should report the same.
+    pub config_sha256: String,
+}
+
+fn short(hash: &str) -> &str {
+    hash.get(..12).unwrap_or(hash)
+}
+
+/// sha256 of the parsed config, so comments and formatting don't count as a difference.
+pub fn config_sha256(fleet: &treile_core::config::Fleet) -> String {
+    use sha2::{Digest, Sha256};
+    let json = serde_json::to_vec(fleet).expect("the config serializes");
+    Sha256::digest(json)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 pub fn version() -> String {
@@ -196,6 +212,7 @@ async fn machine_state<B: Backend>(app: &App<B>) -> MachineState {
             None => None,
         },
         errors,
+        config_sha256: Some(app.config_sha256.clone()),
     }
 }
 
@@ -221,7 +238,20 @@ pub(crate) async fn fleet_answer<B: Backend>(app: &App<B>) -> Fleet {
     };
     let mut machines = Vec::with_capacity(1 + peers.len());
     machines.push(me);
-    machines.extend(peers);
+    machines.extend(peers.into_iter().map(|mut entry| {
+        if let Some(m) = entry.machine.as_mut()
+            && let Some(theirs) = &m.config_sha256
+            && *theirs != app.config_sha256
+        {
+            m.errors.push(format!(
+                "its fleet.toml differs from {}'s (sha256 {} vs {}): copy the master to every machine",
+                app.name,
+                short(theirs),
+                short(&app.config_sha256)
+            ));
+        }
+        entry
+    }));
     Fleet { machines }
 }
 

@@ -65,6 +65,9 @@ pub struct Health {
 /// `GET /api/v1/machine`: this machine's live state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MachineState {
+    /// sha256 of the agent's parsed fleet.toml (0.2.2 and later).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_sha256: Option<String>,
     pub name: String,
     pub os: Os,
     pub version: String,

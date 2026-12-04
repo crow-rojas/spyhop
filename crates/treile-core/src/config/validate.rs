@@ -48,6 +48,12 @@ pub(super) fn validate(fleet: &Fleet) -> Vec<Problem> {
     if fleet.auth.port == 0 {
         p.push("auth.port", "must be 1-65535");
     }
+    if fleet.auth.allow.iter().all(|l| l.trim().is_empty()) {
+        p.push(
+            "auth.allow",
+            "empty, so every request over the tailnet gets 403; list the owner's Tailscale login",
+        );
+    }
     if fleet.machines.is_empty() {
         p.push("machines", "no machines");
     }

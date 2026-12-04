@@ -1,0 +1,7 @@
+# expect: auth.allow: empty, so every request over the tailnet gets 403; list the owner's Tailscale login
+version = 1
+[auth]
+allow = []
+[machines.a]
+os = "linux"
+url = "https://a.example.ts.net"

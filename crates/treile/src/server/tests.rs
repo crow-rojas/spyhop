@@ -112,6 +112,7 @@ fn named_app(name: &str, url: &str, peers: Vec<Peer>) -> App<Fake> {
             control: vec!["Chrome Extraction".into()],
         }),
         game: None,
+        config_sha256: "same".into(),
     }
 }
 
@@ -464,8 +465,13 @@ mod fleet {
 
     /// Serves a peer agent's tailnet router on `path`, as `tailscale serve` would reach it.
     fn serve_peer(name: &str, path: &Path) -> tokio::task::JoinHandle<()> {
-        let app = Arc::new(named_app(name, &url(name), vec![]));
-        let router = tailnet_router(app, TailnetGuard::from_url(&url(name), vec![LOGIN.into()]));
+        serve_peer_with(named_app(name, &url(name), vec![]), path)
+    }
+
+    fn serve_peer_with(app: App<Fake>, path: &Path) -> tokio::task::JoinHandle<()> {
+        let name = app.name.clone();
+        let app = Arc::new(app);
+        let router = tailnet_router(app, TailnetGuard::from_url(&url(&name), vec![LOGIN.into()]));
         let listener = tokio::net::UnixListener::bind(path).unwrap();
         tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
@@ -477,6 +483,32 @@ mod fleet {
             name: name.into(),
             url: url(name),
         }
+    }
+
+    #[tokio::test]
+    async fn fleet_flags_a_peer_whose_config_differs() {
+        let dir = Dir::new("drift");
+        let _same = serve_peer("same", &dir.sock("same"));
+        let mut other = named_app("other", &url("other"), vec![]);
+        other.config_sha256 = "different".into();
+        let _other = serve_peer_with(other, &dir.sock("other"));
+        let mut a = named_app("a", &url("a"), ["same", "other"].map(peer).to_vec());
+        a.peer_client = PeerClient::new()
+            .unwrap()
+            .with_socket("same", &dir.sock("same"), LOGIN)
+            .with_socket("other", &dir.sock("other"), LOGIN);
+        let (_, body) = send(local(Arc::new(a)), get_local("/api/v1/fleet")).await;
+        let m = body["machines"].as_array().unwrap();
+        assert_eq!(m[0]["machine"]["config_sha256"], "same");
+        let drift = |i: usize| {
+            m[i]["machine"]["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e.as_str().unwrap().contains("fleet.toml differs"))
+        };
+        assert!(!drift(1), "{}", m[1]);
+        assert!(drift(2), "{}", m[2]);
     }
 
     #[tokio::test]

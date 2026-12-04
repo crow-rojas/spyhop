@@ -41,6 +41,7 @@ fn unit(name: &str, failed: bool, result: &str) -> UnitState {
 
 fn fleet() -> Fleet {
     let machine = treile_core::api::MachineState {
+        config_sha256: None,
         name: "crowpc-dev".into(),
         os: Os::Linux,
         version: "0.0.0".into(),
@@ -376,6 +377,7 @@ fn the_detector_decides_when_it_answers() {
         url: "https://crowpc.tailnet.ts.net".into(),
         reachable: true,
         machine: Some(treile_core::api::MachineState {
+            config_sha256: None,
             name: "crowpc".into(),
             os: Os::Windows,
             version: "0.1.0".into(),

@@ -392,6 +392,7 @@ mod over_http {
             peer_client: PeerClient::new().unwrap(),
             tasks: None,
             game: Some(Arc::new(peer_game(dir.state()))),
+            config_sha256: String::new(),
         })
     }
 
@@ -550,7 +551,10 @@ async fn a_failed_restore_is_kept_and_retried() {
     calls(&b);
     // The timer that did not come back stays recorded, in memory and on disk.
     assert_eq!(g.status().await.paused, vec![timer("mercado-b.timer")]);
-    assert_eq!(read_state(&dir.state()).unwrap(), vec![timer("mercado-b.timer")]);
+    assert_eq!(
+        read_state(&dir.state()).unwrap(),
+        vec![timer("mercado-b.timer")]
+    );
 
     // The next check retries only that one; once it works, nothing is left.
     *b.fail_resume.lock().unwrap() = None;

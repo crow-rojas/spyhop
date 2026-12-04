@@ -316,8 +316,8 @@ impl Game {
                 self.retry_restore(backend, &mut inner).await;
                 None
             } else if inner
-                    .last_announce_ms
-                    .is_none_or(|t| now.saturating_sub(t) >= RENEW.as_millis() as u64)
+                .last_announce_ms
+                .is_none_or(|t| now.saturating_sub(t) >= RENEW.as_millis() as u64)
             {
                 Some(true)
             } else {
