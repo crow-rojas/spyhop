@@ -240,3 +240,21 @@ fn a_child_process_is_found_and_ended() {
     let status = child.wait().unwrap();
     assert!(!status.success(), "ended, not finished: {status:?}");
 }
+
+#[test]
+fn an_orphaned_program_is_found_by_its_image_path() {
+    let mut child = std::process::Command::new(r"C:\Windows\System32\PING.EXE")
+        .args(["-n", "60", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // Lower case on purpose: Windows paths compare case-insensitively.
+    let found = treile_windows::procs::by_image(r"c:\windows\system32\ping.exe");
+    assert!(
+        found.contains(&child.id()),
+        "{found:?} lacks {}",
+        child.id()
+    );
+    assert!(treile_windows::procs::terminate(&[child.id()]).is_empty());
+    let _ = child.wait();
+}

@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Cristóbal Rojas
 
-//! Process trees. Treile starts programs as `conhost.exe --headless <program>` (install guide,
-//! step 3), and Task Scheduler's Stop ends only conhost: the program it started keeps running.
-//! Two consequences handled here: the agent exits when its own conhost ends (so stopping the
-//! "Treile agent" task really stops it, and an upgrade can replace the binary), and ending a task
-//! also ends the processes its conhost started.
+//! Processes of a scheduled task. Treile's tasks run `conhost.exe --headless <program>` (install
+//! guide, step 3). Measured on crowpc (2026-12-04, Windows 11 26300): conhost starts the program
+//! and exits at once with 0, so the task shows Ready while the program runs on as an orphan, and
+//! Task Scheduler's Stop has nothing to stop. Ending a task therefore also ends the processes
+//! running its program, found by image path, plus any still-attached descendants.
 
 use std::collections::HashMap;
 
-use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcessId, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-    TerminateProcess, WaitForSingleObject,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    QueryFullProcessImageNameW, TerminateProcess,
 };
+use windows::core::PWSTR;
 
 /// pid -> (parent pid, exe name), for every process now.
 fn processes() -> HashMap<u32, (u32, String)> {
@@ -84,35 +85,30 @@ pub fn terminate(pids: &[u32]) -> Vec<String> {
     errors
 }
 
-/// When this process was started by `conhost.exe` (the headless scheduled-task pattern), exits
-/// as soon as that conhost ends. Does nothing otherwise (a person running it in a terminal).
-pub fn exit_with_console_parent() {
-    // SAFETY: GetCurrentProcessId has no preconditions.
-    let me = unsafe { GetCurrentProcessId() };
-    let all = processes();
-    let Some(&(parent, _)) = all.get(&me) else {
-        return;
-    };
-    let is_conhost = all
-        .get(&parent)
-        .is_some_and(|(_, exe)| exe.eq_ignore_ascii_case("conhost.exe"));
-    if !is_conhost {
-        return;
+/// The full image path of `pid`, when it can be read.
+fn image_path(pid: u32) -> Option<String> {
+    // SAFETY: plain FFI on a handle closed before returning; the buffer outlives the call.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok =
+            QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+        let _ = CloseHandle(h);
+        ok.ok()?;
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
     }
-    // SAFETY: the handle lives in the waiting thread until the process exits.
-    let Ok(handle) = (unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, parent) }) else {
-        return;
-    };
-    let raw = handle.0 as isize;
-    std::thread::Builder::new()
-        .name("treile-parent-watch".into())
-        .spawn(move || {
-            let h = windows::Win32::Foundation::HANDLE(raw as *mut _);
-            // SAFETY: `h` is the SYNCHRONIZE handle opened above, never closed elsewhere.
-            if unsafe { WaitForSingleObject(h, INFINITE) } == WAIT_OBJECT_0 {
-                eprintln!("treile: the conhost that started this agent ended; exiting");
-                std::process::exit(0);
-            }
-        })
-        .expect("spawn the parent watch thread");
+}
+
+/// Every process whose image is `path` (compared case-insensitively, as Windows does).
+pub fn by_image(path: &str) -> Vec<u32> {
+    let name = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase());
+    processes()
+        .into_iter()
+        .filter(|(_, (_, exe))| name.as_deref() == Some(exe.to_lowercase().as_str()))
+        .filter(|(pid, _)| image_path(*pid).is_some_and(|p| p.eq_ignore_ascii_case(path)))
+        .map(|(pid, _)| pid)
+        .collect()
 }

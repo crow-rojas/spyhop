@@ -69,9 +69,56 @@ pub fn ole_date_to_unix_secs(date: f64) -> Option<i64> {
     Some(((date - 25569.0) * 86_400.0).round() as i64)
 }
 
+/// The program a scheduled task's exec action runs: the action's own path, or, for the
+/// `conhost.exe --headless <program> ...` pattern, that program (quoted or not). `None` when
+/// conhost is asked to run nothing.
+pub fn task_program(path: &str, args: &str) -> Option<String> {
+    let is_conhost = path
+        .rsplit(['\\', '/'])
+        .next()
+        .is_some_and(|n| n.eq_ignore_ascii_case("conhost.exe"));
+    let Some(rest) = args
+        .trim_start()
+        .strip_prefix("--headless")
+        .filter(|_| is_conhost)
+    else {
+        return Some(path.to_owned());
+    };
+    let rest = rest.trim_start();
+    let program = match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next().unwrap_or(""),
+        None => rest.split_whitespace().next().unwrap_or(""),
+    };
+    (!program.is_empty()).then(|| program.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_program_a_task_runs() {
+        let conhost = r"C:\Windows\System32\conhost.exe";
+        let treile = r"C:\Users\crist\AppData\Local\Programs\Treile\treile.exe";
+        assert_eq!(
+            task_program("conhost.exe", &format!("--headless \"{treile}\" agent")).as_deref(),
+            Some(treile)
+        );
+        assert_eq!(
+            task_program(conhost, r"--headless C:\tools\ping.exe -t 1").as_deref(),
+            Some(r"C:\tools\ping.exe")
+        );
+        let chrome = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+        assert_eq!(
+            task_program(chrome, "--profile-directory=x").as_deref(),
+            Some(chrome)
+        );
+        assert_eq!(task_program("conhost.exe", "--headless").as_deref(), None);
+        assert_eq!(
+            task_program("conhost.exe", "").as_deref(),
+            Some("conhost.exe")
+        );
+    }
 
     #[test]
     fn task_results() {

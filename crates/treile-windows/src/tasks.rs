@@ -11,9 +11,11 @@
 use treile_core::allowlist::Manager;
 use treile_core::api::UnitState;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::Win32::System::TaskScheduler::{IRegisteredTask, ITaskService, TaskScheduler};
+use windows::Win32::System::TaskScheduler::{
+    IExecAction, IRegisteredTask, ITaskService, TaskScheduler,
+};
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::BSTR;
+use windows::core::{BSTR, Interface};
 
 use crate::com::{Com, local_ole_date_to_usec};
 use crate::model::{task_result, task_state};
@@ -111,13 +113,14 @@ impl Scheduler {
             .map_err(|e| format!("run {name}: {e}"))
     }
 
-    /// Ends every running instance (`IRegisteredTask::Stop`) and what it started. Stop ends
-    /// only the process the action ran, `conhost.exe --headless <program>`, so the program's
-    /// tree is ended first.
+    /// Ends every running instance (`IRegisteredTask::Stop`) and the program it runs. With the
+    /// `conhost --headless <program>` pattern conhost exits at once and the program runs on
+    /// orphaned (see [`crate::procs`]), so Stop alone ends nothing: the processes running the
+    /// task's program, and any still attached to a running instance, are ended too.
     pub fn end(&self, name: &str) -> Result<(), String> {
         let task = self.task(name)?;
-        let mut children = Vec::new();
-        // SAFETY: see `connect`. Instances are 1-based; a failed read skips that instance.
+        let mut pids = Vec::new();
+        // SAFETY: see `connect`. A value that cannot be read is skipped.
         unsafe {
             if let Ok(running) = task.GetInstances(0) {
                 let count = running.Count().unwrap_or(0);
@@ -126,12 +129,17 @@ impl Scheduler {
                         && let Ok(pid) = instance.EnginePID()
                         && pid != 0
                     {
-                        children.extend(crate::procs::descendants(pid));
+                        pids.extend(crate::procs::descendants(pid));
                     }
                 }
             }
+            if let Some(program) = exec_program(&task) {
+                pids.extend(crate::procs::by_image(&program));
+            }
         }
-        let leftover = crate::procs::terminate(&children);
+        pids.sort_unstable();
+        pids.dedup();
+        let leftover = crate::procs::terminate(&pids);
         // SAFETY: see `connect`.
         unsafe { task.Stop(0) }.map_err(|e| format!("end {name}: {e}"))?;
         if leftover.is_empty() {
@@ -142,6 +150,26 @@ impl Scheduler {
                 leftover.join(", ")
             ))
         }
+    }
+}
+
+/// The program the task's first exec action runs (see [`crate::model::task_program`]).
+///
+/// # Safety
+/// COM must be initialized on this thread (see `connect`).
+unsafe fn exec_program(task: &IRegisteredTask) -> Option<String> {
+    // SAFETY: COM calls on live interfaces, per the function's contract.
+    unsafe {
+        let action = task.Definition().ok()?.Actions().ok()?.get_Item(1).ok()?;
+        let exec: IExecAction = action.cast().ok()?;
+        let mut path = BSTR::new();
+        exec.Path(&mut path).ok()?;
+        let mut args = BSTR::new();
+        let _ = exec.Arguments(&mut args);
+        crate::model::task_program(
+            &String::from_utf16_lossy(&path),
+            &String::from_utf16_lossy(&args),
+        )
     }
 }
 
