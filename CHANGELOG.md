@@ -4,6 +4,32 @@ All notable changes to Spyhop are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Spyhop uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-04
+
+### Fixed
+
+- **Windows: stopping a task stops its program.** Task Scheduler's Stop ends only the
+  `conhost.exe --headless` that runs the program, so the program kept running: game mode's
+  "paused" tasks kept working, `/tasks/{t}/end` answered `ready` with the process alive, and the
+  agent itself kept its port and its binary locked after its task was stopped. Ending a task now
+  ends the processes its conhost started, and the agent exits when the conhost that started it
+  ends.
+- **Game mode keeps a restore that failed.** A unit that could not be resumed (the user bus
+  down, say) was forgotten and stayed stopped for good; it now stays recorded, in memory and in
+  the state file, and is retried on the next tick.
+- **Window rules place the foreground window when it is on another virtual desktop.** The
+  window in use is skipped so nothing moves under the person's hand; a window left in front on a
+  desktop nobody is looking at is not in use. A foreground change also triggers a pass now, and
+  title changes of child windows no longer do.
+
+### Added
+
+- `treile check` and the agent reject an empty `[auth].allow`, which made every tailnet request
+  answer 403.
+- Each machine reports a hash of its parsed `fleet.toml` in `/api/v1/machine`
+  (`config_sha256`), and the fleet view adds an error to a peer whose config differs, so hand
+  copies that drift apart show up.
+
 ## [0.2.1] - 2026-12-04
 
 ### Changed
