@@ -110,6 +110,21 @@ tailscale serve status
 Any local process could reach `127.0.0.1:7308` and write its own `Tailscale-User-Login` header;
 that is the accepted v1 risk of spec §10 and Q5.
 
+## Upgrade
+
+`conhost --headless` starts the agent and exits at once, so the "Treile agent" task shows Ready
+while `treile.exe` runs on its own, and stopping the task does not stop it (measured on crowpc,
+2026-12-04). End the process itself before replacing the binary, or the copy fails because the
+file is in use:
+
+```powershell
+Stop-ScheduledTask -TaskName "Treile agent"
+Get-Process treile -ErrorAction SilentlyContinue | Stop-Process -Force
+Copy-Item .\treile.exe "$env:LOCALAPPDATA\Programs\Treile\treile.exe" -Force
+Start-ScheduledTask -TaskName "Treile agent"
+& "$env:LOCALAPPDATA\Programs\Treile\treile.exe" --version
+```
+
 ## Moving from Spyhop (before 0.2.0)
 
 Install `treile.exe` and register "Treile agent" as in steps 1 and 3, after moving the config and

@@ -4,16 +4,32 @@ All notable changes to Spyhop are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Spyhop uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-04
+
+### Fixed
+
+- **Windows: 0.2.2's agent could exit right after starting.** It watched the `conhost.exe` that
+  started it and exited with it, on the belief that conhost runs as long as the program. Measured
+  on crowpc, `conhost --headless` starts the program and exits at once with 0: the task shows
+  Ready and the program runs on as an orphan. An agent that saw its conhost still alive at start
+  would exit a moment later. The watch is gone.
+- **Windows: ending a task ends its program.** Because the program is an orphan, Task
+  Scheduler's Stop has nothing to stop. Ending a task now also ends the processes whose image is
+  the task's program (the action's path, or the program after `conhost --headless`), so game
+  mode's paused tasks really pause. 0.2.2 looked for the program among conhost's children, which
+  are already gone.
+
+### Changed
+
+- The Windows install guide has an upgrade section: stop the task, then end `treile.exe` itself
+  before replacing it.
+
 ## [0.2.2] - 2026-12-04
 
 ### Fixed
 
-- **Windows: stopping a task stops its program.** Task Scheduler's Stop ends only the
-  `conhost.exe --headless` that runs the program, so the program kept running: game mode's
-  "paused" tasks kept working, `/tasks/{t}/end` answered `ready` with the process alive, and the
-  agent itself kept its port and its binary locked after its task was stopped. Ending a task now
-  ends the processes its conhost started, and the agent exits when the conhost that started it
-  ends.
+- **Windows: stopping a task stops its program** (incomplete; see 0.2.3, which also removes the
+  agent's conhost watch added here).
 - **Game mode keeps a restore that failed.** A unit that could not be resumed (the user bus
   down, say) was forgotten and stayed stopped for good; it now stays recorded, in memory and in
   the state file, and is retried on the next tick.
