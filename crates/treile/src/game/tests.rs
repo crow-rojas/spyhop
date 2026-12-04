@@ -22,6 +22,8 @@ struct Fake {
     state_at_pause: StdMutex<Vec<Vec<PauseAction>>>,
     state_path: StdMutex<Option<PathBuf>>,
     fail_pause: StdMutex<Option<String>>,
+    /// A unit whose resume fails until cleared.
+    fail_resume: StdMutex<Option<String>>,
     signal: StdMutex<GameSignal>,
 }
 
@@ -69,7 +71,10 @@ impl Backend for Fake {
             .lock()
             .unwrap()
             .push(format!("resume {}", a.unit));
-        Ok(())
+        match self.fail_resume.lock().unwrap().as_deref() {
+            Some(u) if u == a.unit => Err("Failed to connect to bus".into()),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -528,4 +533,30 @@ mod over_http {
             GameModeSetting::On
         );
     }
+}
+
+#[tokio::test]
+async fn a_failed_restore_is_kept_and_retried() {
+    let dir = Dir::new("retry");
+    let b = fake(
+        vec![timer("mercado-a.timer"), timer("mercado-b.timer")],
+        &dir.state(),
+    );
+    let g = peer_game(dir.state());
+    g.request_at(&b, GameModeSetting::On, 0).await;
+    calls(&b);
+    *b.fail_resume.lock().unwrap() = Some("mercado-b.timer".into());
+    g.request_at(&b, GameModeSetting::Off, 1_000).await;
+    calls(&b);
+    // The timer that did not come back stays recorded, in memory and on disk.
+    assert_eq!(g.status().await.paused, vec![timer("mercado-b.timer")]);
+    assert_eq!(read_state(&dir.state()).unwrap(), vec![timer("mercado-b.timer")]);
+
+    // The next check retries only that one; once it works, nothing is left.
+    *b.fail_resume.lock().unwrap() = None;
+    g.check_lease_at(&b, 31_000).await;
+    assert_eq!(calls(&b), ["resume mercado-b.timer"]);
+    assert!(g.status().await.paused.is_empty());
+    assert!(!dir.state().exists());
+    assert_eq!(g.status().await.state, GameModeSetting::Off);
 }

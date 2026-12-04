@@ -312,8 +312,10 @@ impl Game {
                     self.release(backend, &mut inner, now).await;
                 }
                 Some(want)
-            } else if want
-                && inner
+            } else if !want {
+                self.retry_restore(backend, &mut inner).await;
+                None
+            } else if inner
                     .last_announce_ms
                     .is_none_or(|t| now.saturating_sub(t) >= RENEW.as_millis() as u64)
             {
@@ -357,6 +359,8 @@ impl Game {
         if inner.on && inner.lease_until_ms.is_some_and(|until| now >= until) {
             tracing::warn!("game mode lease lapsed: the detector went quiet; restoring");
             self.release(backend, &mut inner, now).await;
+        } else {
+            self.retry_restore(backend, &mut inner).await;
         }
     }
 
@@ -414,21 +418,39 @@ impl Game {
         if self.role == GameModeRole::Peer {
             inner.source = GameModeSource::Auto;
         }
+        self.restore(backend, inner).await;
+    }
+
+    /// Restores every recorded step, services and tasks first, then timers (a timer started
+    /// before its frozen service is thawed could fire into it). A step that fails stays recorded,
+    /// in memory and in the state file, and is retried on the next tick.
+    async fn restore<B: Backend>(&self, backend: &B, inner: &mut Inner) {
         let mut steps = std::mem::take(&mut inner.paused);
         steps.sort_by_key(|a| a.kind == PauseKind::StopTimer);
-        for action in &steps {
-            match backend.resume(action).await {
+        let mut failed = Vec::new();
+        for action in steps {
+            match backend.resume(&action).await {
                 Ok(()) => {
                     tracing::info!(unit = action.unit, kind = ?action.kind, "game mode: restored")
                 }
                 Err(e) => {
                     tracing::warn!(unit = action.unit, "game mode: restore failed: {e}");
                     inner.errors.push(format!("restore {}: {e}", action.unit));
+                    failed.push(action);
                 }
             }
         }
-        if let Err(e) = write_state(&self.state_path, &[]) {
+        if let Err(e) = write_state(&self.state_path, &failed) {
             inner.errors.push(format!("state file: {e}"));
+        }
+        inner.paused = failed;
+    }
+
+    /// Off, with steps a previous restore could not undo: tries them again.
+    async fn retry_restore<B: Backend>(&self, backend: &B, inner: &mut Inner) {
+        if !inner.on && !inner.paused.is_empty() {
+            inner.errors.retain(|e| e.starts_with("peer "));
+            self.restore(backend, inner).await;
         }
     }
 }
