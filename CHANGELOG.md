@@ -4,6 +4,14 @@ All notable changes to Spyhop are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Spyhop uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-04
+
+### Changed
+
+- A window rule whose `monitor` is not connected places the window on the next lower display
+  that is (2 falls back to 1, 3 to 2), instead of logging an error and leaving it where it was.
+  Windows and Linux.
+
 ## [0.2.0] - 2026-12-03
 
 ### Changed
