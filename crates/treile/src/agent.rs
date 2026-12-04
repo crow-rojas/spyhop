@@ -54,6 +54,10 @@ pub async fn run(fleet: &Fleet, selected: Selected<'_>) -> Result<(), String> {
             Os::current()
         ));
     }
+    // Started by the "Treile agent" task through `conhost --headless`: stopping the task ends
+    // conhost only, so the agent follows it out instead of keeping the port and the binary.
+    #[cfg(windows)]
+    treile_windows::procs::exit_with_console_parent();
     let backend = make_backend(m);
     let allow = m
         .systemd

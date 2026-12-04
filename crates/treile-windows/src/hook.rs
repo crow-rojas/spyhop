@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Cristóbal Rojas
 
-//! Window events (spec §8): `SetWinEventHook` for `EVENT_OBJECT_SHOW` and
-//! `EVENT_OBJECT_NAMECHANGE` on top-level windows, so a window is placed when it appears or when
-//! its title becomes the named one ("Agents"). Out of context, so nothing is injected into other
+//! Window events (spec §8): `SetWinEventHook` for `EVENT_OBJECT_SHOW`,
+//! `EVENT_OBJECT_NAMECHANGE` and `EVENT_SYSTEM_FOREGROUND` on top-level windows, so a window is
+//! placed when it appears, when its title becomes the named one ("Agents"), or as soon as it
+//! stops being the foreground window (rules skip the window in use). Out of context, so nothing is injected into other
 //! processes. Each event wakes [`events`]; bursts coalesce (one pending wake-up at most).
 
 use std::sync::{Arc, OnceLock};
@@ -12,8 +13,9 @@ use tokio::sync::Notify;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, GetMessageW, MSG,
-    OBJID_WINDOW, TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW,
+    EVENT_SYSTEM_FOREGROUND, GA_ROOT, GetAncestor, GetMessageW, MSG, OBJID_WINDOW,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 
 static WAKE: OnceLock<Arc<Notify>> = OnceLock::new();
@@ -34,14 +36,19 @@ pub fn events() -> Arc<Notify> {
 unsafe extern "system" fn on_event(
     _hook: HWINEVENTHOOK,
     _event: u32,
-    _hwnd: HWND,
+    hwnd: HWND,
     id_object: i32,
     id_child: i32,
     _thread: u32,
     _time: u32,
 ) {
+    // Only top-level windows: a page or player retitling a child control would otherwise
+    // trigger a pass every few hundred milliseconds.
+    // SAFETY: GetAncestor only reads the window tree; a stale handle returns null.
+    let top_level = unsafe { GetAncestor(hwnd, GA_ROOT) } == hwnd;
     if id_object == OBJID_WINDOW.0
         && id_child == CHILDID_SELF as i32
+        && top_level
         && let Some(n) = WAKE.get()
     {
         n.notify_one();
@@ -72,7 +79,16 @@ fn run() {
             0,
             flags,
         );
-        if show.is_invalid() && name.is_invalid() {
+        let foreground = SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            None,
+            Some(on_event),
+            0,
+            0,
+            flags,
+        );
+        if show.is_invalid() && name.is_invalid() && foreground.is_invalid() {
             return; // no interactive desktop (a service session): the 30 s reconcile still runs
         }
         let mut msg = MSG::default();

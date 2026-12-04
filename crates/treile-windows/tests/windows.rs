@@ -221,3 +221,22 @@ fn displays_are_real_or_refused_with_the_reason() {
         Err(e) => assert!(e.contains("session"), "{e}"),
     }
 }
+
+#[test]
+fn a_child_process_is_found_and_ended() {
+    // `ping -n 60` keeps running for about a minute unless ended.
+    let mut child = std::process::Command::new("ping")
+        .args(["-n", "60", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let found = treile_windows::procs::descendants(std::process::id());
+    assert!(
+        found.contains(&child.id()),
+        "{found:?} lacks {}",
+        child.id()
+    );
+    assert!(treile_windows::procs::terminate(&[child.id()]).is_empty());
+    let status = child.wait().unwrap();
+    assert!(!status.success(), "ended, not finished: {status:?}");
+}

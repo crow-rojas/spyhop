@@ -260,7 +260,9 @@ fn info(id: isize, fg: isize) -> Option<WindowInfo> {
             aumid: aumid(h),
             desktop: None,
             geometry: frame(h),
-            active: id == fg,
+            // Foreground but cloaked by the shell is a window left behind on another virtual
+            // desktop: nobody is using it, so rules may place it.
+            active: id == fg && cloaked == 0,
             minimized: IsIconic(h).as_bool(),
         })
     }

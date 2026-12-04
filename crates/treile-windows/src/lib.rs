@@ -23,6 +23,9 @@ pub mod game;
 pub mod hook;
 #[cfg(windows)]
 #[allow(unsafe_code)]
+pub mod procs;
+#[cfg(windows)]
+#[allow(unsafe_code)]
 pub mod tasks;
 #[cfg(windows)]
 #[allow(unsafe_code)]

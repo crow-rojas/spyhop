@@ -111,11 +111,37 @@ impl Scheduler {
             .map_err(|e| format!("run {name}: {e}"))
     }
 
-    /// Ends every running instance (`IRegisteredTask::Stop`).
+    /// Ends every running instance (`IRegisteredTask::Stop`) and what it started. Stop ends
+    /// only the process the action ran, `conhost.exe --headless <program>`, so the program's
+    /// tree is ended first.
     pub fn end(&self, name: &str) -> Result<(), String> {
         let task = self.task(name)?;
+        let mut children = Vec::new();
+        // SAFETY: see `connect`. Instances are 1-based; a failed read skips that instance.
+        unsafe {
+            if let Ok(running) = task.GetInstances(0) {
+                let count = running.Count().unwrap_or(0);
+                for i in 1..=count {
+                    if let Ok(instance) = running.get_Item(&VARIANT::from(i))
+                        && let Ok(pid) = instance.EnginePID()
+                        && pid != 0
+                    {
+                        children.extend(crate::procs::descendants(pid));
+                    }
+                }
+            }
+        }
+        let leftover = crate::procs::terminate(&children);
         // SAFETY: see `connect`.
-        unsafe { task.Stop(0) }.map_err(|e| format!("end {name}: {e}"))
+        unsafe { task.Stop(0) }.map_err(|e| format!("end {name}: {e}"))?;
+        if leftover.is_empty() {
+            Ok(())
+        } else {
+            Err(format!(
+                "end {name}: some processes did not end: {}",
+                leftover.join(", ")
+            ))
+        }
     }
 }
 
