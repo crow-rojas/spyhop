@@ -236,8 +236,26 @@ pub fn plan(rules: &Rules, windows: &[WindowInfo]) -> Plan {
     out
 }
 
+/// The display a rule's `monitor = N` lands on when only `count` are connected: N itself, or
+/// the next lower one that exists, so unplugging a display moves its windows instead of
+/// leaving them where they are. `None` when no display is connected.
+pub fn monitor_or_fallback(wanted: u32, count: usize) -> Option<u32> {
+    let count = u32::try_from(count).unwrap_or(u32::MAX);
+    (count > 0).then(|| wanted.clamp(1, count))
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_missing_monitor_falls_back_to_the_next_lower_one() {
+        assert_eq!(monitor_or_fallback(2, 2), Some(2));
+        assert_eq!(monitor_or_fallback(2, 1), Some(1)); // second display unplugged
+        assert_eq!(monitor_or_fallback(3, 2), Some(2));
+        assert_eq!(monitor_or_fallback(0, 2), Some(1));
+        assert_eq!(monitor_or_fallback(2, 0), None);
+    }
+
     use super::*;
 
     fn rule(name: &str, exe: Option<&str>, title: Option<&str>, class: Option<&str>) -> WindowRule {

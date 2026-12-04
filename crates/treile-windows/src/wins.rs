@@ -328,13 +328,11 @@ fn frame(h: HWND) -> Option<Area> {
 /// order). Returns whether it moved.
 pub fn place(id: isize, monitor: u32, rect: Rect, monitors: &[Monitor]) -> Result<bool, String> {
     let m = monitors
-        .get(monitor.saturating_sub(1) as usize)
-        .ok_or_else(|| {
-            format!(
-                "monitor {monitor} does not exist ({} found)",
-                monitors.len()
-            )
-        })?;
+        .get(
+            treile_core::windows::monitor_or_fallback(monitor, monitors.len())
+                .map_or(usize::MAX, |n| n as usize - 1),
+        )
+        .ok_or_else(|| "no monitor is connected".to_string())?;
     let target = m.work.place(rect);
     let h = hwnd(id);
     // SAFETY: plain FFI calls on a window handle (see `info`).

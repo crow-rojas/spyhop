@@ -336,13 +336,11 @@ impl X11 {
         if let Some((monitor, rect)) = action.place {
             let monitors = self.monitors()?;
             let mon = *monitors
-                .get(monitor.saturating_sub(1) as usize)
-                .ok_or_else(|| {
-                    format!(
-                        "monitor {monitor} does not exist ({} found)",
-                        monitors.len()
-                    )
-                })?;
+                .get(
+                    treile_core::windows::monitor_or_fallback(monitor, monitors.len())
+                        .map_or(usize::MAX, |n| n as usize - 1),
+                )
+                .ok_or_else(|| "no monitor is connected".to_string())?;
             let desktop = action.desktop.or(info.and_then(|i| i.desktop)).unwrap_or(1);
             let area = self
                 .workarea(desktop)
